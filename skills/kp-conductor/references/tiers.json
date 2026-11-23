@@ -1,5 +1,5 @@
 {
- "version": "2026-11-17",
+ "version": "2026-11-23",
  "basis": "Artificial Analysis Intelligence Index v5.0.1(2026-11-12 조회)의 최고 강도 지수와 작성자 환경의 시범 관찰로 정했다. 다른 환경에서는 측정하지 않았다. 수치 원자료는 넣지 않았고 cx aa-refresh로 각자 받는다.",
  "models": {
   "anthropic/claude-fable-5-2": {
@@ -25,6 +25,18 @@
    "tier": "high",
    "aa_slug": "gpt-6-1-sol",
    "note": ""
+  },
+  "gpt-6.2-astra": {
+   "vendor": "openai",
+   "tier": "frontier",
+   "aa_slug": "gpt-6-2-astra",
+   "note": "요청하지 않은 강화와 계약 변경 관찰이 있다. 구현을 맡기면 지시문에 변경 금지를 넣는다"
+  },
+  "gpt-6.2-sol": {
+   "vendor": "openai",
+   "tier": "high",
+   "aa_slug": "gpt-6-2-sol",
+   "note": "요청하지 않은 강화와 계약 변경 관찰이 있다. low 강도는 사전 점검을 틀렸다"
   },
   "anthropic/claude-sonnet-5-5": {
    "vendor": "anthropic",

@@ -17,6 +17,8 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -1015,6 +1017,12 @@ def retro_report(days, sessions=None):
     models = usage_models(days)
     out += ['', '## 모델 사용량 (ocx usage)'] + ([FENCE] + models + [FENCE] if models else ['조회 실패.'])
     reads, explicit, mcp = skill_usage(days, sessions, include_mcp=True)
+    # A bare "$" also precedes shell variables and prices ($PWD, $0.10); count only installed skill names.
+    try:
+        known = {name for name, _ in role_skills(user_home())} | set(reads)
+    except OSError:
+        known = set(reads)
+    explicit = {name: count for name, count in explicit.items() if name in known}
     names = sorted((set(reads) | set(explicit)) - set(ENGINE_SKILLS),
                    key=lambda name: (-explicit.get(name, 0), -reads.get(name, 0), name))
     out += ['', '## 스킬 사용', '| 스킬 | 사용자가 직접 호출 | 에이전트가 읽음 |', '|---|---|---|']
@@ -3315,15 +3323,29 @@ def aa_diff(old_rows, new_rows):
             'removed': ['%s (%s)' % key for key in sorted(set(old) - set(new))], 'changed': changed}
 
 
+class AARedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only to https on every Python; 3.9 has no 308 support, so treat 308 like 307."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlparse(newurl).scheme != 'https':
+            raise ValueError('refused redirect to non-https URL: ' + newurl[:60])
+        return super().redirect_request(req, fp, 307 if code == 308 else code, msg, headers, newurl)
+
+    http_error_308 = urllib.request.HTTPRedirectHandler.http_error_302
+
+
+def aa_fetch(url):
+    request = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
+    with urllib.request.build_opener(AARedirectHandler).open(request, timeout=45) as response:
+        return response.read().decode('utf-8', 'replace')
+
+
 def aa_refresh(extra_slugs):
     slugs = sorted({row['aa_slug'] for row in known_models().values() if row.get('aa_slug')} | set(extra_slugs))
     rows, failed = [], []
     for slug in slugs:
         try:
-            request = urllib.request.Request('https://artificialanalysis.ai/models/releases/' + slug,
-                                             headers={'User-Agent': USER_AGENT})
-            with urllib.request.urlopen(request, timeout=45) as response:
-                variants = aa_variants(response.read().decode('utf-8', 'replace'), slug)
+            variants = aa_variants(aa_fetch('https://artificialanalysis.ai/models/' + slug), slug)
         except Exception as error:
             failed.append('%s: %s' % (slug, str(error)[:80]))
             continue
@@ -3331,13 +3353,20 @@ def aa_refresh(extra_slugs):
             failed.append(slug + ': no variants parsed')
         rows += [aa_row(label, row) for label, row in variants.items()]
     rows.sort(key=lambda row: -(row['intelligence_index'] or 0))
+    if not rows:
+        # Every fetch failed: keep the earlier baseline instead of saving an empty file that reads as "all removed".
+        return None, rows, failed, {'added': [], 'removed': [], 'changed': []}
     directory = owned_path(state() / 'aa')
-    previous = sorted(directory.glob('aa-*.csv'), key=lambda path: (path.stat().st_mtime_ns, path.name))
-    reference = []
-    if previous:
-        with previous[-1].open() as handle:
-            reference = list(csv.DictReader(handle))
     target = directory / ('aa-%s.csv' % now().strftime('%Y-%m-%d'))
+    # Compare against the newest earlier baseline that has rows; a same-day rerun must not compare with itself.
+    previous = sorted((path for path in directory.glob('aa-*.csv') if path.name != target.name),
+                      key=lambda path: (path.stat().st_mtime_ns, path.name))
+    reference = []
+    for path in reversed(previous):
+        with path.open() as handle:
+            reference = list(csv.DictReader(handle))
+        if reference:
+            break
     with io.StringIO(newline='') as handle:
         writer = csv.DictWriter(handle, fieldnames=AA_FIELDS)
         writer.writeheader()
@@ -3622,7 +3651,7 @@ def command_lineup(args):
 
 def command_aa(args):
     target, rows, failed, diff = aa_refresh(args.slug or [])
-    print('saved %d rows: %s' % (len(rows), target))
+    print('saved %d rows: %s' % (len(rows), target) if target else 'saved 0 rows: not written, previous baseline kept')
     print(json.dumps(dict(diff, failed=failed), ensure_ascii=False, indent=1))
     if failed:
         raise SystemExit(1)

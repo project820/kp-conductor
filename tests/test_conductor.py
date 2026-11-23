@@ -159,6 +159,21 @@ class ConductorTests(unittest.TestCase):
         self.assertIn('## MCP 사용\n| 서버 | 호출 수 |', report)
         self.assertIn('| team_tool | 3 |', report)
 
+    def test_retro_skill_usage_counts_only_installed_skill_names(self):
+        self.make_skill('unslop')
+        sessions = self.write_sessions([
+            {'type': 'message', 'role': 'user', 'content': 'cd $PWD, 비용은 $0.10, 그리고 $unslop 로 정리해'},
+        ])
+        with patch.object(cx, 'HOME_OVERRIDE', Path(self.home.name)), patch.object(cx, 'run', return_value=None):
+            report = cx.retro_report(30, sessions)
+        self.assertIn('| unslop | 1 | 0 |', report)
+        self.assertNotIn('| PWD |', report)
+        self.assertNotIn('| 0.10 |', report)
+        with patch.object(cx, 'role_skills', side_effect=PermissionError('denied')), patch.object(cx, 'run', return_value=None):
+            report = cx.retro_report(30, sessions)
+        self.assertIn('## 스킬 사용', report)
+        self.assertNotIn('| PWD |', report)
+
     def test_skills_audit_classifies_external_and_local_sources(self):
         home = Path(self.home.name)
         settings = cx.state() / 'local/settings.json'
@@ -1758,17 +1773,86 @@ class PublicContractTests(unittest.TestCase):
         (directory / 'aa-previous.csv').write_text('model,effort,intelligence_index\nOld,high,10\n')
         requested = []
 
-        def response(request, timeout):
-            requested.append(request.full_url)
-            return contextlib.closing(io.BytesIO(b'page'))
+        def response(url):
+            requested.append(url)
+            return 'page'
 
         row = dict.fromkeys(cx.AA_FIELDS, '')
         row.update(model='New', effort='high', intelligence_index=20)
-        with patch.object(cx.urllib.request, 'urlopen', side_effect=response), \
+        with patch.object(cx, 'aa_fetch', side_effect=response), \
                 patch.object(cx, 'aa_variants', return_value={'high': {}}), patch.object(cx, 'aa_row', return_value=row):
             _, _, _, diff = cx.aa_refresh([])
         self.assertIn('Old (high)', diff['removed'])
-        self.assertTrue(any(url.endswith('/local-slug') for url in requested))
+        self.assertIn('https://artificialanalysis.ai/models/local-slug', requested)
+
+    def follow_redirect(self, code, location, opened, start='https://artificialanalysis.ai/releases/current/old'):
+        """Drive the real urllib redirect path of AARedirectHandler with a fake parent opener."""
+        handler = cx.AARedirectHandler()
+
+        class Parent:
+            def open(self, request, timeout=None):
+                opened.append(request.full_url)
+                return 'next'
+
+        handler.parent = Parent()
+        request = cx.urllib.request.Request(start)
+        request.timeout = 45
+        method = getattr(handler, 'http_error_%d' % code)
+        return method(request, io.BytesIO(b''), code, 'Redirect', {'location': location})
+
+    def test_aa_fetch_uses_the_https_only_redirect_handler(self):
+        with patch.object(cx.urllib.request, 'build_opener') as build:
+            build.return_value.open.return_value = contextlib.closing(io.BytesIO(b'page'))
+            self.assertEqual(cx.aa_fetch('https://artificialanalysis.ai/models/slug'), 'page')
+        build.assert_called_once_with(cx.AARedirectHandler)
+
+    def test_aa_redirect_handler_follows_308_relative_to_the_redirecting_url(self):
+        opened = []
+        self.assertEqual(self.follow_redirect(308, 'new', opened), 'next')
+        self.assertEqual(opened, ['https://artificialanalysis.ai/releases/current/new'])
+
+    def test_aa_redirect_handler_refuses_non_https_targets_for_every_code(self):
+        for code, location in ((308, 'http://artificialanalysis.ai/models/slug'), (302, 'http://artificialanalysis.ai/x'),
+                               (308, 'file:///etc/passwd')):
+            with self.subTest(code=code, location=location):
+                opened = []
+                with self.assertRaises((ValueError, cx.urllib.error.HTTPError)):
+                    self.follow_redirect(code, location, opened)
+                self.assertEqual(opened, [])
+
+    def test_aa_refresh_keeps_the_baseline_when_every_fetch_fails(self):
+        self.local('tiers.json', {'models': {'local/model': {'tier': 'frontier', 'aa_slug': 'local-slug'}}})
+        directory = cx.state() / 'aa'
+        directory.mkdir(parents=True)
+        baseline = directory / 'aa-previous.csv'
+        baseline.write_text('model,effort,intelligence_index\nOld,high,10\n')
+        baseline.chmod(0)
+        self.addCleanup(baseline.chmod, 0o600)
+        with patch.object(cx, 'aa_fetch', side_effect=OSError('offline')):
+            target, rows, failed, diff = cx.aa_refresh([])
+        self.assertIsNone(target)
+        self.assertEqual((rows, diff), ([], {'added': [], 'removed': [], 'changed': []}))
+        self.assertTrue(failed)
+        self.assertEqual([path.name for path in directory.iterdir()], ['aa-previous.csv'])
+
+    def test_aa_refresh_skips_the_same_day_file_and_empty_baselines(self):
+        self.local('tiers.json', {'models': {'local/model': {'tier': 'frontier', 'aa_slug': 'local-slug'}}})
+        directory = cx.state() / 'aa'
+        directory.mkdir(parents=True)
+        files = [('aa-older.csv', 'model,effort,intelligence_index\nOld,high,10\n'),
+                 ('aa-empty.csv', 'model,effort,intelligence_index\n'),
+                 ('aa-%s.csv' % cx.now().strftime('%Y-%m-%d'), 'model,effort,intelligence_index\nToday,high,30\n')]
+        for offset, (name, body) in enumerate(files):
+            (directory / name).write_text(body)
+            stamp = time.time() + offset * 60
+            os.utime(directory / name, (stamp, stamp))
+        row = dict.fromkeys(cx.AA_FIELDS, '')
+        row.update(model='New', effort='high', intelligence_index=20)
+        with patch.object(cx, 'aa_fetch', return_value='page'), \
+                patch.object(cx, 'aa_variants', return_value={'high': {}}), patch.object(cx, 'aa_row', return_value=row):
+            target, _, _, diff = cx.aa_refresh([])
+        self.assertEqual(target.name, files[2][0])
+        self.assertEqual((diff['added'], diff['removed']), (['New (high)'], ['Old (high)']))
 
 
     def test_detect_plugin_reads_frontmatter_without_loading_skill_body(self):
