@@ -873,12 +873,77 @@ def opencodex_errors(days, logs=UNSET):
     return groups
 
 
+# Codex puts context blocks (response annotations, browser comments, mentioned
+# files, selected text) before the typed request and separates them with this line.
+REQUEST_MARKER = re.compile(r'^## My request:[ \t]*\r?$', re.M)
+CONTEXT_HEADERS = ('# Response annotations:', '# Browser comments:', '# Files mentioned by the user:',
+                   '# Applications mentioned by the user:', '# Selected text:')
+BROWSER_CONTEXT = '<in-app-browser-context'
+CONTEXT_START = re.compile(r'^(?:(?:%s)[ \t]*\r?$|<in-app-browser-context\b|<response-annotations>)'
+                           % '|'.join(re.escape(header) for header in CONTEXT_HEADERS), re.M)
+ATTACHMENT_PART = re.compile(r'\s*(?:<image\b[^>\n]*>|</image>|The next image (?:is untrusted page evidence|was attached by the user)\b[^\n]*)\s*')
+BROWSER_COMMENT = re.compile(r'^Comment:[ \t]*\r?\n(.*?)(?=^## User Comment \d+[ \t]*\r?$|\Z)', re.M | re.S)
+
+
+def browser_comments(head):
+    """Comment bodies inside '# Browser comments:' sections, each section ending at the next context block."""
+    comments = []
+    for section in re.finditer(r'^# Browser comments:[ \t]*\r?$', head, re.M):
+        rest = head[section.end():]
+        end = CONTEXT_START.search(rest)
+        comments += [comment.strip() for comment in BROWSER_COMMENT.findall(rest[:end.start()] if end else rest) if comment.strip()]
+    return comments
+
+
+def user_request_text(parts):
+    """Return the user's own words from message parts, without Codex context blocks.
+
+    Only messages whose first line is a known context block are split, at the
+    line that is exactly the marker. Two such lines leave the boundary unknown,
+    so the message is dropped. When nothing follows the marker, the response
+    annotations and browser comments are the request.
+    """
+    joined = '\n'.join(parts)
+    first = joined.lstrip().split('\n', 1)[0].rstrip()
+    if first not in CONTEXT_HEADERS and not first.startswith(BROWSER_CONTEXT):
+        return joined
+    found = [(index, match) for index, part in enumerate(parts) for match in REQUEST_MARKER.finditer(part)]
+    if len(found) != 1:
+        return '' if len(found) > 1 or first.startswith('<') else joined
+    index, match = found[0]
+    part = parts[index]
+    rest = [part[match.end():]] + [later for later in parts[index + 1:] if not ATTACHMENT_PART.fullmatch(later)]
+    request = '\n'.join(piece.strip() for piece in rest if piece.strip())
+    if request:
+        return request
+    head = '\n'.join(parts[:index] + [part[:match.start()]])
+    block = re.search(r'<response-annotations>\s*(.*?)\s*</response-annotations>', head, re.S)
+    try:
+        items = json.loads(block.group(1)) if block else []
+    except ValueError:
+        items = []
+    notes = [item['annotation'].strip() for item in (items if isinstance(items, list) else [])
+             if isinstance(item, dict) and isinstance(item.get('annotation'), str) and item['annotation'].strip()]
+    return '\n'.join(notes + browser_comments(head))
+
+
+def subagent_session(path):
+    """True when the session file was spawned as a subagent (orchestrator-written prompts)."""
+    with path.open(errors='replace') as handle:
+        try:
+            first = json.loads(handle.readline())
+        except ValueError:
+            return False
+    source = (first.get('payload') or {}).get('source') if isinstance(first, dict) and first.get('type') == 'session_meta' else None
+    return isinstance(source, dict) and 'subagent' in source
+
+
 def sample_requests(days, limit, sessions=None):
     root = Path(sessions) if sessions is not None else SESSIONS
     cutoff = time.time() - days * 86400
     samples = {}
     for path in root.rglob('*.jsonl') if root.is_dir() else []:
-        if path.stat().st_mtime < cutoff:
+        if path.stat().st_mtime < cutoff or subagent_session(path):
             continue
         with path.open(errors='replace') as handle:
             for line in handle:
@@ -893,19 +958,24 @@ def sample_requests(days, limit, sessions=None):
                 if payload.get('type') == 'message' and payload.get('role') == 'user':
                     content = payload.get('content', '')
                     if isinstance(content, str):
-                        body = content
+                        parts = [content]
                     elif isinstance(content, list):
-                        body = '\n'.join(part['text'] for part in content if isinstance(part, dict) and isinstance(part.get('text'), str))
+                        parts = [part['text'] for part in content if isinstance(part, dict) and isinstance(part.get('text'), str)]
                     else:
-                        body = ''
+                        parts = []
                 elif payload.get('type') == 'user_message':
-                    body = payload.get('message', '')
+                    message = payload.get('message', '')
+                    parts = [message] if isinstance(message, str) else []
                 else:
                     continue
-                if not isinstance(body, str):
+                raw = '\n'.join(parts).lstrip()
+                cleaned = raw.lstrip('#').lstrip()
+                # Injected blocks and orchestrator-written subagent prompts are judged on the raw text.
+                if (not cleaned or raw.startswith('[conductor-subagent]') or cleaned.startswith('AGENTS.md instructions')
+                        or (cleaned.startswith('<') and not cleaned.startswith('<in-app-browser-context'))):
                     continue
-                cleaned = body.lstrip().lstrip('#').lstrip()
-                if not cleaned or cleaned.startswith(('AGENTS.md instructions', '<')):
+                body = user_request_text(parts)
+                if not body.strip():
                     continue
                 key = ' '.join(body.split())
                 if key not in samples or stamp > samples[key][0]:

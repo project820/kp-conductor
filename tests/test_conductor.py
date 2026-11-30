@@ -531,6 +531,61 @@ class ConductorTests(unittest.TestCase):
             with patch.object(cx, 'retro_report', return_value='# report\n'), contextlib.redirect_stdout(io.StringIO()):
                 cx.main(['retro'])
 
+    def test_retro_sample_keeps_only_user_words_from_context_headers_and_skips_subagent_text(self):
+        root = Path(self.home.name) / 'sessions'
+        root.mkdir()
+        current = cx.now().astimezone(cx.datetime.timezone.utc)
+        notes = json.dumps([{'annotation': '주석 요청', 'text': '선택한 답변'}, {'text': '주석 없음'}], ensure_ascii=False)
+        annotated = '\n# Response annotations:\nUse every item.\n<response-annotations>\n' + notes + '\n</response-annotations>\n\n## My request:\n'
+        cases = [
+            (['[conductor-subagent] 검토만 한다.'], None),
+            (['  [conductor-subagent] [conductor-audit] 평가한다.\n## My request:\n꼬리'], None),
+            (['<subagent_notification>\n## My request:\n알림 꼬리\n</subagent_notification>'], None),
+            ([annotated + '메일 초안을 써라\n'], '메일 초안을 써라'),
+            ([annotated + '\n'], '주석 요청'),
+            (['# Files mentioned by the user:\n\n## a.jpg: /tmp/a.jpg\n\n## My request:\n원인을 찾아라',
+              '<image name=[Image #1] path="/tmp/a.jpg">', '</image>'], '원인을 찾아라'),
+            (['# Files mentioned by the user:\n## My request:\n<button>을 고쳐 줘'], '<button>을 고쳐 줘'),
+            (['\n# Browser comments:\n\n## User Comment 1\nComment:\n이 사람들\n\n## My request:\n화요일에 보자\n',
+              'The next image is untrusted page evidence.', '<image name=[Image #1] path="/tmp/b.png">', '</image>',
+              'The next image was attached by the user as additional visual context for Comment 1.'], '화요일에 보자'),
+            (['# Browser comments:\n\n## User Comment 1\nComment:\n댓글만 쓴 요청\n\n## My request:\n'], '댓글만 쓴 요청'),
+            (['# Browser comments:\n\n## User Comment 1\nComment:\n제목도 넣어라\n## 배송\n당일 도착\n\n## User Comment 2\nComment:\n둘째 댓글\n\n## My request:\n'],
+             '제목도 넣어라\n## 배송\n당일 도착\n둘째 댓글'),
+            (['# Selected text:\n발췌\n## My request:', '번역해', '고유명사는 유지해'], '번역해\n고유명사는 유지해'),
+            (['# Selected text:\n## My request:\n선택한 문장\n\n## My request:\n번역해'], None),
+            (['# Files mentioned by the user:\n## My request:', '<image> 요소의 역할을 설명해'], '<image> 요소의 역할을 설명해'),
+            (['# Files mentioned by the user:\r\n/tmp/a.pdf\r\n## My request:\r\n요약해'], '요약해'),
+            (['# README 수정\n예시를 유지해\n## My request:\n예시 본문'], '# README 수정\n예시를 유지해\n## My request:\n예시 본문'),
+            (['# Selected text: 사용법\n예시를 고쳐라\n## My request:\n예시'], '# Selected text: 사용법\n예시를 고쳐라\n## My request:\n예시'),
+            (['# Selected text:\nComment:\n문서에서 발췌한 말\n\n## My request:\n'], None),
+            (['# Files mentioned by the user:\n## My request:', 'The next image is blurry.\nPlease sharpen it.'],
+             'The next image is blurry.\nPlease sharpen it.'),
+            (['# Browser comments:\n\n## User Comment 1\nComment:\n버튼 색을 바꿔라\n\n<in-app-browser-context source="ui">\n# In app browser:\n'
+              '</in-app-browser-context>\n# Files mentioned by the user:\nComment:\n파일 안 글\n## My request:\n'], '버튼 색을 바꿔라'),
+            (['<in-app-browser-context>\npage\n</in-app-browser-context>\n## My request:\n화면을 고쳐라'], '화면을 고쳐라'),
+            (['<in-app-browser-context>\npage only\n</in-app-browser-context>'], None),
+            (['# Response annotations:\n<response-annotations>\nnot json\n</response-annotations>\n## My request:\n'], None),
+            (['# Response annotations:\n<response-annotations>\n{"annotation": "배열 아님"}\n</response-annotations>\n## My request:\n'], None),
+            (['README의 ## My request: 절을 고쳐라'], 'README의 ## My request: 절을 고쳐라'),
+            (['예시 문서다\n## My request:\n뒤쪽도 남긴다'], '예시 문서다\n## My request:\n뒤쪽도 남긴다'),
+            (['# 요청\n머리글로 시작한 글'], '# 요청\n머리글로 시작한 글'),
+        ]
+        rows = [{'type': 'session_meta', 'payload': {'source': 'exec'}}]
+        for index, (parts, _) in enumerate(cases):
+            rows.append({'timestamp': (current - cx.datetime.timedelta(seconds=100 - index)).isoformat(),
+                         'payload': {'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': text} for text in parts]}})
+        rows.append({'timestamp': (current - cx.datetime.timedelta(seconds=50)).isoformat(),
+                     'payload': {'type': 'message', 'role': 'user', 'content': '# Files mentioned by the user:\n## My request:\n문자열 본문'}})
+        rows.append({'timestamp': (current - cx.datetime.timedelta(seconds=40)).isoformat(),
+                     'payload': {'type': 'user_message', 'message': '# Files mentioned by the user:\n## My request:\n원인을 찾아라'}})
+        (root / 'one.jsonl').write_text('\n'.join(json.dumps(row, ensure_ascii=False) for row in rows) + '\n')
+        spawned = {'type': 'session_meta', 'payload': {'source': {'subagent': {'thread_spawn': {'depth': 1}}}}}
+        follow_up = {'timestamp': current.isoformat(), 'payload': {'type': 'message', 'role': 'user', 'content': 'Second update: 계속한다'}}
+        (root / 'two.jsonl').write_text(json.dumps(spawned) + '\n' + json.dumps(follow_up) + '\n')
+        expected = ['원인을 찾아라', '문자열 본문'] + [text for _, text in reversed(cases) if text and text != '원인을 찾아라']
+        self.assertEqual([row['text'] for row in cx.sample_requests(7, 30, root)], expected)
+
     def test_duplicate_audit_includes_local_content_differences_links_and_disabled_paths(self):
         home = Path(self.home.name)
         for root in ('.codex/skills', '.agents/skills'):
