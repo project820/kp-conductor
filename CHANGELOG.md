@@ -14,8 +14,7 @@ KP Conductor의 버전별 릴리스 노트다.
 - advisor 도구가 3회 한도(요청당 상한이나 작업당 예산)에 막히면 `ocx advisor consult`로 같은 질문을 보낸다. 이전에는 `cx-hard` 서브에이전트로 보냈다. CLI가 실패하면 `cx-hard`부터 넘긴다.
 - `references/resources.md`에 "advisor 상담" 절을 넣었다. 상담 기준, OpenCodex 정책별 자동 상담과 예산, `contextMode`별 CLI 전송 내용, CLI 우회 절차를 담았다.
 - OpenCodex advisor 정책은 `manual`을 권장한다. `adaptive`에서는 자동 상담도 작업당 예산을 쓴다. 예산이 소진되면 수동 호출이 막힌다.
-
-## [0.4.1] - 2026-11-30
+- 등급표에 `gpt-6.2-astra`(frontier)와 `gpt-6.2-sol`(high)을 넣었다. `cx lineup`이 두 모델을 새 모델로 보이지 않고, `cx aa-refresh`가 두 모델의 수치를 받는다. 기본 자리 배정은 바꾸지 않았다.
 
 ### 수정
 
@@ -28,10 +27,6 @@ KP Conductor의 버전별 릴리스 노트다.
 - 안내 블록이 붙은 요청에 `## My request:` 줄이 둘 이상이면 경계를 알 수 없다. `cx retro --sample`은 이 요청을 표본에서 뺀다.
 - `cx retro --sample`은 안내 블록 뒤가 비면 응답 주석이나 브라우저 댓글을 요청으로 쓴다.
 - 내장 브라우저 안내(`<in-app-browser-context>`)로 시작하는 요청이 표본에서 통째로 빠지던 문제를 고쳤다. 이제 그 뒤에 쓴 글을 뽑는다.
-
-### 변경
-
-- 등급표에 `gpt-6.2-astra`(frontier)와 `gpt-6.2-sol`(high)을 넣었다. `cx lineup`이 두 모델을 새 모델로 보이지 않고, `cx aa-refresh`가 두 모델의 수치를 받는다. 기본 자리 배정은 바꾸지 않았다.
 
 ## [0.4.0] - 2026-11-19
 
