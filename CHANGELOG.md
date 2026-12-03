@@ -3,6 +3,18 @@
 KP Conductor의 버전별 릴리스 노트다.
 규칙은 [RELEASING.md](RELEASING.md)를 따른다.
 
+## [0.5.0] - 2026-12-03
+
+### 변경
+
+- advisor 상담 기준을 넣었다. 오케스트레이터가 상담 없이 끝낼 수 없을 때만 advisor를 부른다. 자료나 테스트로 답이 정해지는 일에는 부르지 않는다.
+- 모드 표와 판단 절의 advisor 횟수는 상담 기준에 맞을 때만 적용한다.
+- 짧은 판단에 붙이던 advisor 1회를 기본에서 뺐다. 반복 실패와 원인 미확인 R3 상담은 모드와 관계없이 부른다.
+- `cx-hard`가 본분석하는 판단에는 advisor를 붙이지 않는다. 서브에이전트는 advisor를 부르지 않고 막힌 점을 반환한다. 작업자 지시문에 이 문장을 넣는다.
+- advisor 도구가 3회 한도(요청당 상한이나 작업당 예산)에 막히면 `ocx advisor consult`로 같은 질문을 보낸다. 이전에는 `cx-hard` 서브에이전트로 보냈다. CLI가 실패하면 `cx-hard`부터 넘긴다.
+- `references/resources.md`에 "advisor 상담" 절을 넣었다. 상담 기준, OpenCodex 정책별 자동 상담과 예산, `contextMode`별 CLI 전송 내용, CLI 우회 절차를 담았다.
+- OpenCodex advisor 정책은 `manual`을 권장한다. `adaptive`에서는 자동 상담도 작업당 예산을 쓴다. 예산이 소진되면 수동 호출이 막힌다.
+
 ## [0.4.1] - 2026-11-30
 
 ### 수정

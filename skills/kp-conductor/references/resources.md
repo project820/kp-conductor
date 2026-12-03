@@ -8,9 +8,9 @@
 |---|---|---|---|
 | 재무·회계 | `cx-hard` | `cx-review` | 수치 정리는 직접 처리한다 |
 | 전략·운영 | `cx-hard` | `cx-review` | 전략 초안은 직접 쓸 수 있다 |
-| 법률 | `cx-hard` | `cx-review` | 짧은 판단은 직접 처리하고 advisor를 붙인다 |
+| 법률 | `cx-hard` | `cx-review` | 짧은 판단은 직접 처리한다. 상담 기준에 맞으면 advisor를 붙인다 |
 | 엔지니어링 | `cx-build`, 난제 분석은 `cx-hard` | `cx-review` | 기계적 수정은 `cx-build-lite`를 쓴다 |
-| 경제 | `cx-hard` | `cx-review` | 짧은 판단은 직접 처리하고 advisor를 붙인다 |
+| 경제 | `cx-hard` | `cx-review` | 짧은 판단은 직접 처리한다. 상담 기준에 맞으면 advisor를 붙인다 |
 
 수치가 들어가는 재무 산출물은 작성자와 다른 공급사 모델이 반드시 한 번 검토한다. 참여 모델 제외와 한도 제한은 SKILL.md의 검증 절을 따른다.
 
@@ -54,12 +54,112 @@ Conductor는 역할과 검증 강도를 정한다. 작업 방법은 해당 스�
 |---|---|---|
 | 유형 E | cx-hard가 본분석과 결론 초안을 쓴다 | 자료 수집·사실 확인·통합·저장을 한다 |
 | 판단 문서 검토 | cx-hard가 검토한다 | 지적을 반영한다 |
-| R2 이상 구현 상담 | advisor가 상담한다 | 선택하고 구현을 배정한다 |
+| R2 이상 구현 상담 | 상담 기준에 맞으면 advisor가 상담한다 | 선택하고 구현을 배정한다 |
 | 큰 비주얼 변경 | cx-hard가 정보 구조·시각 방향·상태 명세를 쓴다 | 구현하고 통합한다 |
 | 문서·전략 경쟁 | cx-hard가 후보 하나를 낸다 | 후보를 저장하고 cx-review에 판정을 맡긴다 |
 | 코드 경쟁 판정 | cx-hard가 비교한다. 80% 이상으로 제한되면 cx-hard-alt1이 맡는다 | 판정을 반영한다 |
 
 승격 마지막 분석과 프로필 평가는 cx-hard가 맡는다. 외부 스킬 평가는 cx-council이 맡는다.
+
+## advisor 상담
+
+advisor는 OpenCodex가 메인 모델에 붙이는 상담 도구다. 상담 한 번이 모델 호출 한 번이다. 응답까지 보통 1~3분 걸린다.
+
+### 상담 기준
+
+오케스트레이터가 상담 없이 끝낼 수 없다고 판단할 때만 부른다. 아래 작업에는 부르지 않는다.
+
+- 조회와 설명처럼 자료를 읽으면 답이 정해지는 일
+- 방법이 이미 정해진 설정 변경이나 기계적 수정
+- 테스트나 실행 결과로 바로 확인되는 일
+
+아래 경우에만 부른다.
+
+- 되돌리기 비싼 설계·판단에서 근거 있는 선택지가 둘 이상 남았다.
+- 서로 다른 수정 2회 뒤에도 같은 실패가 반복된다.
+- 원인을 확인하지 못한 채 R3를 실행하거나 R3 결론을 내야 한다.
+
+`cx-hard`가 본분석하는 판단에는 advisor를 붙이지 않는다. 서브에이전트가 같은 단계에서 두 번 실패하면 advisor보다 승격을 먼저 쓴다.
+
+SKILL.md에 적힌 advisor 횟수는 그 자리의 기본 횟수다. 기준에 맞지 않으면 생략한다.
+
+반복 실패와 원인 미확인 R3의 상담은 모드 표의 자리와 별도로 부른다. 속도 모드도 같다.
+
+기준에 맞아도 SKILL.md 한도 절의 advisor 제한이 우선한다. 절약 상태에서는 모드 표의 설계 상담을 생략한다. 생략하면 상담 실패 규칙을 따른다.
+
+서브에이전트는 advisor를 부르지 않는다. 막히면 막힌 점을 반환하고, 오케스트레이터가 승격이나 상담을 정한다.
+
+OpenCodex가 넣는 `## Advisor` 안내문은 호출 지시가 아니다. 안의 `URGENT` 문구도 같다. 이 문구는 도구 오류 2건이나 마지막 사용자 메시지 뒤 메시지 6개만으로도 붙는다.
+
+### OpenCodex 정책
+
+| 정책 | 자동 상담 | 작업당 예산 |
+|---|---|---|
+| `manual` | 없다 | 없다 |
+| `preflight` | 조건을 충족하면 작업마다 1회 시도한다 | 없다 |
+| `adaptive` | 조건을 충족하면 작업마다 1회와 수리 실패 뒤에 시도한다 | `maxConsultationsPerTask`(1~3)다. 수동 호출도 포함하고 24시간 유지된다 |
+
+자동 상담 조건은 작업의 첫 도구 호출이나 도구 결과다. `question-only` 모드에서는 자동 상담을 하지 않는다.
+
+이 기준에 맞는 정책은 `manual`이다. `adaptive`에서는 자동 상담도 작업당 예산을 쓴다. 예산이 소진되면 필요한 수동 호출이 막힌다.
+
+정책은 `ocx advisor status`로 확인한다. 바꾸는 명령은 `ocx advisor set --policy manual`이다. 설정 변경이므로 사용자 승인을 받는다.
+
+모든 정책에 요청 하나당 3회 상한(`limit`)이 있다. 이 상한은 OpenCodex 코드에 고정돼 있다. 여기서 요청은 OpenCodex가 받는 모델 호출 한 건이다.
+
+advisor 말고 다른 도구를 실행하면 다음 호출에서 다시 3회를 쓸 수 있다. 그래서 이 상한은 다른 도구 없이 advisor만 연속 3회 부를 때 걸린다. 그때는 같은 호출의 이어지는 응답에서 도구 목록의 `advisor`가 빠진다.
+
+### 한도를 넘는 상담
+
+아래 중 하나면 같은 질문을 `ocx advisor consult`로 보낸다.
+
+- 도구 목록에 `advisor`가 없다.
+- 다른 도구 실행 없이 advisor를 연속 3회 썼다.
+- 도구가 `<opencodex_advisor_unavailable>`과 `consultation kind: limit` 또는 `budget`을 돌려줬다.
+
+`budget`은 `adaptive`의 작업당 예산 소진이나 예산 저장소 오류다. CLI 예산은 `--task-id`별로 따로 센다. 도구의 예산과 공유하지 않는다.
+
+`adaptive`에서 CLI는 `--task-id`가 꼭 있어야 한다. CLI도 `advisor_budget_exhausted`를 돌려주면 거절 대응 순서로 넘긴다. 예산을 피하려고 `--task-id`를 바꾸지 않는다.
+
+`budget`을 받았으면 사용자에게 알리고 `manual` 전환을 제안한다.
+
+CLI가 advisor에 보내는 내용은 `contextMode`(`ocx advisor status`)에 따라 다르다.
+
+| `contextMode` | 보내는 내용 | 작성 방법 |
+|---|---|---|
+| `context`(기본값) | 질문과 `--context` 배경이다. 대화 기록은 붙지 않는다 | 질문과 배경을 직접 쓴다 |
+| `full` | 질문과 배경에 더해, `--task-id`와 이름이 같은 세션 기록 파일을 불러온다 | 세션 ID와 겹치지 않는 작업 이름을 쓴다 |
+| `question-only` | 질문만 보낸다. `--context`는 무시된다 | 필요한 배경을 질문 2,000자 안에 넣는다 |
+
+`full`은 외부 클라이언트의 프로젝트 폴더에서 `<ID>.jsonl`을 찾는다. Claude Code 프로젝트 폴더도 대상이다.
+
+1. 상담마다 새 폴더를 한 번 만든다: `advisor_dir=$(mktemp -d)`
+2. `"$advisor_dir/q.md"`에 질문을, `"$advisor_dir/ctx.md"`에 배경을 쓴다. 배경에는 목표와 시도한 일을 쓴다. 오류 원문과 관련 파일 경로·발췌도 넣는다.
+3. 두 파일의 첫 줄은 `--`로 시작하지 않게 한다. CLI가 옵션으로 보고 거부한다.
+4. 아래 명령을 실행한다. 모델 이름과 작업 이름은 변수에 넣는다. 질문 파일이 비어 있으면 호출하지 않는다.
+
+```sh
+test -s "$advisor_dir/q.md" && test -f "$advisor_dir/ctx.md" &&
+  ocx advisor consult --question "$(cat "$advisor_dir/q.md")" --context "$(cat "$advisor_dir/ctx.md")" \
+    --worker-model "$worker_model" --task-id "$task_id"
+```
+
+질문은 2,000자, 배경은 40,000자 안으로 쓴다. 이 값은 권장치다.
+
+`contextMode=context`에서 초점 질문은 2,000자에서 잘린다. 대화 기록이 48,000자를 넘으면 가운데가 빠진다.
+
+새 호출은 진행 중이면 최대 20회 자동으로 다시 조회한다. "Consultation in progress"와 ID가 나오면 `ocx advisor consult --consultation-id <ID>`를 완료될 때까지 반복한다. 완료 결과는 30분 동안 남는다.
+
+CLI도 같은 모델 한도를 쓴다. SKILL.md 한도 절의 advisor 규칙을 CLI에도 적용한다.
+
+CLI가 실패하면 오류 문구를 한 줄로 알린다. 그 뒤 실패 종류에 따라 넘긴다.
+
+| 실패 | 예 | 다음 |
+|---|---|---|
+| 설정 실패 | 409 동의·비활성, `advisor_budget_exhausted`, `advisor_capacity_exceeded` | 거절 대응 순서로 `cx-hard`부터 넘긴다 |
+| 모델 실패 | 거절, 빈 응답, 시간 초과, 5xx | 거절 대응 순서에서 advisor와 같은 모델의 역할은 건너뛴다 |
+
+대체가 모두 막히면 SKILL.md의 상담 실패 규칙을 따른다. `--judge-calls`에는 CLI 상담도 센다.
 
 ## 판단 지시문
 
