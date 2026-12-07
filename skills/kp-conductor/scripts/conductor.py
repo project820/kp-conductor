@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -212,10 +213,68 @@ def now():
     return datetime.datetime.now().astimezone()
 
 
+# macOS file systems treat NFC and NFD spellings of a name as the same file, and shells report
+# Korean folder names as NFD. Other systems keep the two spellings as different directories.
+FOLD_UNICODE = sys.platform == 'darwin'
+
+
+def fold_path_text(text):
+    return unicodedata.normalize('NFC', text) if FOLD_UNICODE and isinstance(text, str) else text
+
+
+def project_key(project):
+    return fold_path_text(str(Path(project).expanduser().resolve()))
+
+
+def slug_of(path):
+    name = re.sub(r'[^A-Za-z0-9._-]+', '-', Path(path).name).strip('-') or 'root'
+    return name[:40] + '-' + hashlib.sha1(path.encode()).hexdigest()[:8]
+
+
 def project_slug(project):
-    path = Path(project).expanduser().resolve()
-    name = re.sub(r'[^A-Za-z0-9._-]+', '-', path.name).strip('-') or 'root'
-    return name[:40] + '-' + hashlib.sha1(str(path).encode()).hexdigest()[:8]
+    return slug_of(project_key(project))
+
+
+def project_slugs(project):
+    """Current slug first, then slugs written before 0.5.1 in an order that does not depend on the input spelling:
+    all-NFD (the shell's spelling), then every stored spelling of the same folder, sorted."""
+    key = project_key(project)
+    candidates = [key]
+    if FOLD_UNICODE:
+        candidates += [unicodedata.normalize('NFD', key)] + stored_spellings(key)
+    return list(dict.fromkeys(slug_of(path) for path in candidates))
+
+
+def stored_spellings(key):
+    """Project spellings recorded in profiles and checkpoints that fold to the same key.
+
+    Before 0.5.1 the slug hashed the path exactly as given, so a path mixing NFC and NFD
+    names can only be found again through the spelling stored inside its own files."""
+    root = state()
+    files = list((root / 'profiles').glob('*.json')) if (root / 'profiles').is_dir() else []
+    if (root / 'runs').is_dir():
+        files += [next(iter(sorted(directory.glob('*.json'))), None) for directory in (root / 'runs').iterdir()
+                  if directory.is_dir()]
+    spellings = []
+    for path in files:
+        try:
+            data = json.loads(path.read_text()) if path is not None else None
+        except (OSError, ValueError):
+            continue
+        stored = data.get('project') if isinstance(data, dict) else None
+        if isinstance(stored, str) and stored != key and fold_path_text(stored) == key:
+            spellings.append(stored)
+    return sorted(set(spellings))
+
+
+def project_state_paths(directory, project, suffix=''):
+    return [directory / (slug + suffix) for slug in project_slugs(project)]
+
+
+def project_state_path(directory, project, suffix=''):
+    """Current path, or the first existing path written before 0.5.1 when the current one is absent."""
+    paths = project_state_paths(directory, project, suffix)
+    return next((path for path in paths if path.exists()), paths[0])
 
 
 def run(args, timeout=20):
@@ -539,12 +598,13 @@ def expansion_state(quota, burn):
 # ---- checkpoints, receipts, profiles ---------------------------------------
 
 def runs_dir(project):
-    return state() / 'runs' / project_slug(project)
+    return project_state_path(state() / 'runs', project)
 
 
 def load_checkpoint(project, identifier=None):
-    directory = runs_dir(project)
-    for path in sorted(directory.glob('*.json'), reverse=True) if directory.exists() else []:
+    paths = [path for directory in project_state_paths(state() / 'runs', project) if directory.is_dir()
+             for path in directory.glob('*.json')]
+    for path in sorted(paths, key=lambda item: item.name, reverse=True):
         data = json.loads(path.read_text())
         if identifier and data['id'] != identifier:
             continue
@@ -571,7 +631,7 @@ def checkpoint_start(project, title, steps, task_type=None, mode=None, mode_sour
     if not steps:
         raise SystemExit('steps are required, separated by |')
     stamp = now()
-    data = {'id': stamp.strftime('%Y%m%d-%H%M%S'), 'project': str(Path(project).expanduser().resolve()),
+    data = {'id': stamp.strftime('%Y%m%d-%H%M%S'), 'project': project_key(project),
             'title': title, 'steps': steps, 'done': 0, 'status': 'open', 'outcome': None,
             'started': stamp.isoformat(timespec='seconds'), 'updated': stamp.isoformat(timespec='seconds'), 'notes': []}
     if task_type is not None:
@@ -628,7 +688,7 @@ def checkpoint_update(project, identifier, done, note=None, outcome=None, delega
     data['updated'] = now().isoformat(timespec='seconds')
     atomic_write(path, json.dumps(data, ensure_ascii=False, indent=1), expected)
     if outcome and data.get('skills'):
-        append_receipt({'ts': data['updated'], 'project': data['project'], 'checkpoint': data['id'],
+        append_receipt({'ts': data['updated'], 'project': fold_path_text(data['project']), 'checkpoint': data['id'],
                         'type': data.get('type'), 'skills': data['skills'],
                         'fit': data.get('skill_fit'), 'outcome': outcome}, 'skill-receipts.jsonl')
     return data
@@ -661,7 +721,7 @@ def skill_performance(days):
     """Use the last appended receipt for each identified project/checkpoint pair."""
     latest = {}
     for index, row in enumerate(read_receipts(days, 'skill-receipts.jsonl')):
-        project, checkpoint = row.get('project'), row.get('checkpoint')
+        project, checkpoint = fold_path_text(row.get('project')), row.get('checkpoint')
         key = ('checkpoint', project, checkpoint) if project is not None and checkpoint is not None else ('legacy', index)
         latest[key] = row
     performance = {}
@@ -675,7 +735,22 @@ def skill_performance(days):
 
 
 def profile_path(project):
-    return state() / 'profiles' / (project_slug(project) + '.json')
+    """A judged profile under an old key wins over an auto-created one under the current key."""
+    candidates = project_state_paths(state() / 'profiles', project, '.json')
+    readable = []
+    for path in candidates:
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if data.get('by') != 'auto':
+            return path
+        readable.append(path)
+    return readable[0] if readable else candidates[0]
 
 
 def read_profile(project):
@@ -694,7 +769,7 @@ def ensure_profile(project):
     path = profile_path(project)
     if path.exists():
         return False
-    profile = {'project': str(Path(project).expanduser().resolve()), 'mode': '균형', 'saving': False, 'risk': 'R2',
+    profile = {'project': project_key(project), 'mode': '균형', 'saving': False, 'risk': 'R2',
                'domain': 'engineering', 'verify': '', 'note': '자동 생성, 회고가 영수증 5건 이상에서 조정',
                'by': 'auto', 'updated': now().isoformat(timespec='seconds')}
     atomic_write(path, json.dumps(profile, ensure_ascii=False, indent=1))
@@ -3666,7 +3741,7 @@ def command_checkpoint(args):
 
 
 def command_receipt(args):
-    append_receipt({'ts': now().isoformat(timespec='seconds'), 'project': str(Path(args.project).expanduser().resolve()),
+    append_receipt({'ts': now().isoformat(timespec='seconds'), 'project': project_key(args.project),
                     'type': args.type, 'model': args.model, 'effort': args.effort, 'outcome': args.outcome,
                     'run': args.run, 'note': args.note, 'classified': True})
     print('receipt recorded')
@@ -3676,10 +3751,11 @@ def command_profile(args):
     if args.action == 'show':
         print(json.dumps(read_profile(args.project), ensure_ascii=False, indent=1))
         return
-    path = profile_path(args.project)
+    # Always write the current key; a judged profile there wins over any older copy.
+    path = project_state_paths(state() / 'profiles', args.project, '.json')[0]
     mode, saving = normalize_mode(args.mode)
     expected = file_hash(owned_path(path))
-    profile = {'project': str(Path(args.project).expanduser().resolve()), 'mode': mode, 'saving': saving, 'risk': args.risk,
+    profile = {'project': project_key(args.project), 'mode': mode, 'saving': saving, 'risk': args.risk,
                'domain': args.domain, 'verify': args.verify, 'note': args.note, 'by': 'judge' if args.by == 'fable' else args.by,
                'updated': now().isoformat(timespec='seconds')}
     atomic_write(path, json.dumps(profile, ensure_ascii=False, indent=1), expected)

@@ -72,6 +72,159 @@ class ConductorTests(unittest.TestCase):
         self.assertNotEqual(cx.project_slug('/tmp/a/app'), cx.project_slug('/tmp/b/app'))
         self.assertEqual(cx.project_slug('/tmp/a/app'), cx.project_slug('/tmp/a/app/'))
 
+    @staticmethod
+    def old_slug(path):
+        """project_slug as written before 0.5.1, computed independently of the module."""
+        import hashlib, re
+        name = re.sub(r'[^A-Za-z0-9._-]+', '-', Path(path).name).strip('-') or 'root'
+        return name[:40] + '-' + hashlib.sha1(path.encode()).hexdigest()[:8]
+
+    def test_ascii_project_slug_is_unchanged_from_before(self):
+        project = str(Path(self.home.name).resolve() / 'app')
+        self.assertEqual(cx.project_slug(project), self.old_slug(project))
+
+    def test_nfc_and_nfd_spellings_of_a_korean_path_share_state(self):
+        import unicodedata
+        fold = patch.object(cx, 'FOLD_UNICODE', True)
+        fold.start()
+        self.addCleanup(fold.stop)
+        nfc = os.path.join(self.home.name, unicodedata.normalize('NFC', '건축견적'))
+        nfd = unicodedata.normalize('NFD', nfc)
+        self.assertNotEqual(nfc, nfd)
+        self.assertEqual(cx.project_slug(nfc), cx.project_slug(nfd))
+        self.assertEqual(cx.profile_path(nfc), cx.profile_path(nfd))
+        with contextlib.redirect_stdout(io.StringIO()):
+            cx.main(['profile', 'set', '--project', nfd, '--mode', '균형', '--risk', 'R2', '--domain', 'finance',
+                     '--verify', '', '--note', 'n', '--by', 'judge'])
+        self.assertEqual(cx.read_profile(nfc)['project'], cx.project_key(nfc))
+        self.assertTrue(unicodedata.is_normalized('NFC', cx.read_profile(nfd)['project']))
+        with contextlib.redirect_stdout(io.StringIO()):
+            cx.main(['profile', 'set', '--project', nfc, '--mode', '속도', '--risk', 'R1', '--domain', 'finance',
+                     '--verify', '', '--note', 'n', '--by', 'judge'])
+        self.assertEqual(len(list((Path(self.home.name) / 'profiles').glob('*.json'))), 1)
+        self.assertEqual(cx.read_profile(nfd)['mode'], '속도')
+        started = cx.checkpoint_start(nfd, 't', 'a|b', mode='균형', mode_source='default')
+        self.assertEqual(started['project'], cx.project_key(nfc))
+        fresh = os.path.join(self.home.name, unicodedata.normalize('NFD', '새폴더'))
+        cx.checkpoint_start(fresh, 't', 'a', mode='균형', mode_source='default')
+        self.assertTrue(unicodedata.is_normalized('NFC', cx.read_profile(fresh)['project']))
+        with contextlib.redirect_stdout(io.StringIO()):
+            cx.main(['receipt', '--project', nfd, '--type', 'C', '--model', 'm', '--effort', 'high',
+                     '--outcome', 'fail', '--run', 'single'])
+        receipt = json.loads((Path(self.home.name) / 'receipts.jsonl').read_text().splitlines()[-1])
+        self.assertTrue(unicodedata.is_normalized('NFC', receipt['project']))
+
+    def test_current_key_wins_when_both_profiles_are_judged_but_not_over_an_auto_profile(self):
+        import unicodedata
+        fold = patch.object(cx, 'FOLD_UNICODE', True)
+        fold.start()
+        self.addCleanup(fold.stop)
+        nfc = os.path.join(str(Path(self.home.name).resolve()), unicodedata.normalize('NFC', '건축견적'))
+        profiles = Path(self.home.name) / 'profiles'
+        profiles.mkdir()
+        current = profiles / (cx.project_slug(nfc) + '.json')
+        legacy = profiles / (self.old_slug(unicodedata.normalize('NFD', nfc)) + '.json')
+        legacy.write_text(json.dumps({'project': nfc, 'mode': '속도', 'by': 'judge'}))
+        current.write_text(json.dumps({'project': nfc, 'mode': '균형', 'by': 'auto'}))
+        self.assertEqual(cx.profile_path(nfc), legacy)
+        current.write_text(json.dumps({'project': nfc, 'mode': '균형', 'by': 'judge'}))
+        self.assertEqual(cx.profile_path(nfc), current)
+        current.write_text('[]')
+        legacy.write_text(json.dumps({'project': nfc, 'mode': '속도', 'by': 'auto'}))
+        self.assertEqual(cx.read_profile(nfc)['mode'], '속도')
+
+    def test_state_written_under_an_old_key_is_still_found(self):
+        import unicodedata
+        fold = patch.object(cx, 'FOLD_UNICODE', True)
+        fold.start()
+        self.addCleanup(fold.stop)
+        root = str(Path(self.home.name).resolve())
+        nfc = os.path.join(root, unicodedata.normalize('NFC', '건축견적'))
+        nfd = unicodedata.normalize('NFD', nfc)
+        mixed = os.path.join(unicodedata.normalize('NFC', os.path.join(root, '상위')),
+                             unicodedata.normalize('NFD', '하위'))
+        # A profile saved before 0.5.1 from the shell (all-NFD key) is found from either spelling.
+        legacy = Path(self.home.name) / 'profiles' / (self.old_slug(nfd) + '.json')
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text(json.dumps({'project': nfd, 'mode': '속도', 'by': 'judge'}))
+        self.assertEqual(cx.profile_path(nfc), legacy)
+        self.assertEqual(cx.read_profile(nfc)['mode'], '속도')
+        # A mixed-spelling path finds the profile saved under its raw spelling.
+        mixed_legacy = legacy.parent / (self.old_slug(mixed) + '.json')
+        mixed_legacy.write_text(json.dumps({'project': mixed, 'mode': '균형', 'by': 'judge'}))
+        self.assertEqual(cx.profile_path(mixed), mixed_legacy)
+        # The all-NFC spelling of that mixed path also finds it, through the stored spelling.
+        self.assertEqual(cx.profile_path(unicodedata.normalize('NFC', mixed)), mixed_legacy)
+        # Runs only (no profile) under a second mixed path, so profile and runs cannot mask each other.
+        mixed2 = os.path.join(unicodedata.normalize('NFC', os.path.join(root, '상위2')),
+                              unicodedata.normalize('NFD', '하위'))
+        mixed_runs = Path(self.home.name) / 'runs' / self.old_slug(mixed2)
+        mixed_runs.mkdir(parents=True)
+        (mixed_runs / '20261103-000000.json').write_text(json.dumps(
+            {'id': '20261103-000000', 'project': mixed2, 'title': 't', 'steps': ['a'], 'done': 0, 'status': 'open',
+             'outcome': None, 'updated': '2026-11-03T00:00:00+09:00', 'notes': []}, ensure_ascii=False))
+        mixed2_nfc = unicodedata.normalize('NFC', mixed2)
+        self.assertEqual(cx.load_checkpoint(mixed2_nfc, '20261103-000000')[1]['id'],
+                         '20261103-000000')
+        self.assertEqual(cx.checkpoint_update(mixed2_nfc, '20261103-000000', 1)['done'], 1)
+        self.assertEqual(cx.checkpoint_update(mixed2_nfc, '20261103-000000', 1, note='again')['notes'], ['again'])
+        self.assertEqual(cx.runs_dir(mixed2), cx.runs_dir(mixed2_nfc))
+        mixed_nfc = unicodedata.normalize('NFC', mixed)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cx.main(['profile', 'set', '--project', mixed_nfc, '--mode', '프론티어', '--risk', 'R2', '--domain', 'd',
+                     '--verify', '', '--note', 'n', '--by', 'judge'])
+        self.assertEqual(cx.read_profile(mixed_nfc)['mode'], '프론티어')
+        self.assertEqual(cx.read_profile(mixed)['mode'], '프론티어')
+        (legacy.parent / 'other-00000000.json').write_text('[]')
+        self.assertEqual(cx.read_profile(mixed_nfc)['mode'], '프론티어')
+        # Every spelling of the mixed path resolves to the same candidates in the same order.
+        self.assertEqual(cx.project_slugs(mixed), cx.project_slugs(mixed_nfc))
+        self.assertEqual(cx.project_slugs(mixed), cx.project_slugs(unicodedata.normalize('NFD', mixed)))
+        # A broken profile file does not stop lookups.
+        (legacy.parent / (cx.project_slug(mixed_nfc) + '.json')).write_text('[]')
+        self.assertEqual(cx.profile_path(mixed_nfc), mixed_legacy)
+        # An open checkpoint under the old key resumes by id and without one, even when the new key also has runs.
+        old_runs = Path(self.home.name) / 'runs' / self.old_slug(nfd)
+        old_runs.mkdir(parents=True)
+        old = {'id': '20261101-000000', 'project': nfd, 'title': 't', 'steps': ['a', 'b'], 'done': 0,
+               'status': 'open', 'outcome': None, 'updated': '2026-11-01T00:00:00+09:00', 'notes': [],
+               'skills': ['pdf'], 'skill_fit': 'poor'}
+        (old_runs / (old['id'] + '.json')).write_text(json.dumps(old, ensure_ascii=False))
+        receipts = Path(self.home.name) / 'skill-receipts.jsonl'
+        receipts.write_text(json.dumps({'ts': cx.now().isoformat(timespec='seconds'), 'project': nfd,
+                                        'checkpoint': old['id'], 'skills': ['pdf'], 'fit': 'poor'},
+                                       ensure_ascii=False) + '\n')
+        new_runs = Path(self.home.name) / 'runs' / cx.project_slug(nfc)
+        new_runs.mkdir(parents=True)
+        (new_runs / '20261102-000000.json').write_text(json.dumps({**old, 'id': '20261102-000000', 'status': 'done'}))
+        self.assertEqual(cx.load_checkpoint(nfc, old['id'])[1]['id'], old['id'])
+        self.assertEqual(cx.load_checkpoint(nfc)[1]['id'], old['id'])
+        cx.checkpoint_update(nfc, old['id'], None, outcome='partial')
+        cx.checkpoint_update(nfc, old['id'], None, outcome='pass', skills='pdf', skill_fit='good')
+        self.assertEqual(json.loads((old_runs / (old['id'] + '.json')).read_text())['outcome'], 'pass')
+        self.assertEqual(cx.skill_performance(3650)['pdf'], {'good': 1, 'poor': 0, 'none': 0, 'unrecorded': 0})
+
+    def test_an_ascii_spelling_finds_state_saved_under_a_compatibility_character(self):
+        fold = patch.object(cx, 'FOLD_UNICODE', True)
+        fold.start()
+        self.addCleanup(fold.stop)
+        root = str(Path(self.home.name).resolve())
+        kelvin = os.path.join(root, '\u212ait')
+        profiles = Path(self.home.name) / 'profiles'
+        profiles.mkdir()
+        (profiles / (self.old_slug(kelvin) + '.json')).write_text(json.dumps({'project': kelvin, 'mode': '속도'}))
+        self.assertEqual(cx.read_profile(os.path.join(root, 'Kit'))['mode'], '속도')
+
+    def test_nfc_and_nfd_spellings_stay_separate_where_the_file_system_keeps_them_apart(self):
+        import unicodedata
+        fold = patch.object(cx, 'FOLD_UNICODE', False)
+        fold.start()
+        self.addCleanup(fold.stop)
+        nfc = os.path.join(self.home.name, unicodedata.normalize('NFC', '건축견적'))
+        nfd = unicodedata.normalize('NFD', nfc)
+        self.assertNotEqual(cx.project_slug(nfc), cx.project_slug(nfd))
+        self.assertEqual(cx.project_slugs(nfd), [cx.project_slug(nfd)])
+
     def test_skill_usage_counts_tool_reads_and_explicit_calls_but_not_the_skill_listing(self):
         sessions = Path(self.home.name) / 'sessions'
         sessions.mkdir()
