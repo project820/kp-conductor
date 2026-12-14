@@ -1992,6 +1992,8 @@ class PublicContractTests(unittest.TestCase):
             _, _, _, diff = cx.aa_refresh([])
         self.assertIn('Old (high)', diff['removed'])
         self.assertIn('https://artificialanalysis.ai/models/local-slug', requested)
+        self.assertIn('https://artificialanalysis.ai/models/gpt-6-3-astra', requested)
+        self.assertEqual(cx.lineup_diff(['gpt-6.3-astra'], cx.known_models())['new'], [])
 
     def follow_redirect(self, code, location, opened, start='https://artificialanalysis.ai/releases/current/old'):
         """Drive the real urllib redirect path of AARedirectHandler with a fake parent opener."""
