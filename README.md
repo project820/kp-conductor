@@ -308,6 +308,7 @@ cx doctor
 `cx entry install`은 전역 AGENTS.md의 Conductor 규칙을 새 판으로 바꾼다.
 빠뜨리면 예전 규칙이 남아 새 판의 속도 개선이 적용되지 않는다.
 위 명령은 진입 블록이 낡았을 때만 바꾼다. 진입 블록을 쓰지 않는 설정에는 손대지 않는다.
+
 `cx roles sync`는 새 판에서 바뀐 역할 모델을 역할 파일에 반영한다. 계정에 있는 모델을 새로 고르지는 않는다.
 `cx doctor`가 `routed models in catalog: missing <모델>`로 실패하면 Codex에서 `$kp-conductor-onboard`를 실행해 역할을 다시 배정한다.
 
