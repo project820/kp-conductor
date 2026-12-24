@@ -1,5 +1,7 @@
 # 회고와 개인 설정 갱신
 
+차례: [실행 계기](#실행-계기), [분석](#분석), [변경 권한](#변경-권한), [maintainer 모드](#maintainer-모드), [신규 모델 반영](#신규-모델-반영)
+
 회고는 `<state>/local/`의 개인 설정만 고친다. 설치된 엔진의 SKILL.md·references·scripts는 고치지 않는다. `<state>`는 `CONDUCTOR_HOME`, 없으면 `~/.codex/kp-conductor`다.
 
 예외는 `settings.json`에 `maintainer`가 있는 경우다. 이때는 아래 "maintainer 모드" 절도 따른다.
