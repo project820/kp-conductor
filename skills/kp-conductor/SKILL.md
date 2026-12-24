@@ -10,7 +10,7 @@ description: 위임, 병렬·경쟁 실행, 독립 검토의 운용 절차. 서�
 
 - `cx`는 `python3 ~/.codex/skills/kp-conductor/scripts/conductor.py`다. 명령이 실패하면 한 줄로 알리고 작업을 계속한다.
 - `<state>`는 `CONDUCTOR_HOME`, 없으면 `~/.codex/kp-conductor`다.
-- 위험도 표와 한국어 출력 규칙은 전역 AGENTS.md의 conductor 블록에 있다. 블록이 없으면 [entry-block.md](references/entry-block.md)를 읽는다.
+- 위험도 흐름과 한국어 출력 규칙은 전역 AGENTS.md의 conductor 블록에 있다. 블록이 없으면 [entry-block.md](references/entry-block.md)를 읽는다.
 
 ## 시작
 
@@ -32,7 +32,7 @@ description: 위임, 병렬·경쟁 실행, 독립 검토의 운용 절차. 서�
 
 | 유형 | 대상 | 처리 |
 |---|---|---|
-| A | 질문·설명, 한 가지 일의 한두 곳 수정, 몇 분 안에 끝나는 일 | 직접 한다. 서브에이전트는 검증 하한이 요구하는 검토에만 쓴다 |
+| A | 질문·설명, 한두 곳 수정, 몇 분 안에 끝나는 일 | 직접 한다. 서브에이전트는 검증 하한이 요구하는 검토에만 쓴다 |
 | B | 대상 10개 이상을 하나씩 읽는 요약·분류·수집 | 목록만 뽑고 구역을 나눠 `cx-explore` 2~3개에 맡긴다. 대상별 한 줄 요약과 근거 경로를 받는다 |
 | C | 구현·수정·문서 작성 | 1건은 직접 한다. 파일이 겹치지 않는 2건 이상은 병렬로 맡긴다 |
 | D | 완성된 결과 검토 | 코드는 `cx-review`, 판단 문서는 `cx-hard`에 맡긴다 |

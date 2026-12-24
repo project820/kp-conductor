@@ -300,11 +300,15 @@ mkdir -p "$backup"
 mv ~/.codex/skills/kp-conductor ~/.codex/skills/kp-conductor-onboard "$backup"/
 cp -R skills/kp-conductor ~/.codex/skills/kp-conductor
 cp -R skills/kp-conductor-onboard ~/.codex/skills/kp-conductor-onboard
-cx status
+cx entry status | grep -q outdated && cx entry install
+cx roles sync
+cx doctor
 ```
 
-`cx status`에 `entry: outdated`가 나오면 `cx entry install`을 실행한다.
-그다음 `cx doctor`로 확인한다.
+`cx entry install`은 전역 AGENTS.md의 Conductor 규칙을 새 판으로 바꾼다.
+빠뜨리면 예전 규칙이 남아 새 판의 속도 개선이 적용되지 않는다.
+위 명령은 진입 블록이 낡았을 때만 바꾼다. 진입 블록을 쓰지 않는 설정에는 손대지 않는다.
+`cx roles sync`는 새 판에서 바뀐 역할 모델을 역할 파일에 반영한다.
 
 포함한 Korean Protocol은 엔진과 따로 갱신한다.
 `cx kp status --remote`로 새 릴리스를 확인하고 `cx kp update`로 바꾼다.
