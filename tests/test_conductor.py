@@ -2369,16 +2369,11 @@ class ReviewRegressionTests(unittest.TestCase):
 
     def test_role_service_tier_is_written_only_when_declared(self):
         role = {'model': 'reviewer-model', 'effort': 'high', 'job': 'review', 'skills': [], 'sandbox': 'read-only'}
-        self.assertNotIn('service_tier', cx.role_toml('cx-demo', role, [])[0])
+        for model in ('reviewer-model', 'anthropic/claude-fable-5-2'):
+            self.assertNotIn('service_tier', cx.role_toml('cx-demo', dict(role, model=model), [])[0])
         text = cx.role_toml('cx-demo', dict(role, service_tier='default'), [])[0]
         self.assertIn('service_tier = "default"', text)
         self.assertEqual(cx.load_roles(data={'roles': {'cx-demo': dict(role, service_tier='default')}})['cx-demo']['service_tier'], 'default')
-
-    def test_claude_roles_do_not_inherit_the_global_fast_tier(self):
-        role = {'model': 'anthropic/claude-fable-5-2', 'effort': 'high', 'sandbox': None, 'job': 'demo', 'skills': []}
-        self.assertIn('service_tier = "default"', cx.role_toml('cx-demo', role, [])[0])
-        self.assertIn('service_tier = "fast"', cx.role_toml('cx-demo', dict(role, service_tier='fast'), [])[0])
-        self.assertNotIn('service_tier', cx.role_toml('cx-demo', dict(role, model='gpt-6.2-sol'), [])[0])
 
     def test_role_service_tier_reaches_role_file_and_doctor_detects_drift(self):
         self.fixture()
@@ -2395,24 +2390,56 @@ class ReviewRegressionTests(unittest.TestCase):
         self.local('roles.json', {'roles': {'cx-demo': self.role}})
         self.assertIn('FAIL role declaration cx-demo: model/effort/sandbox/service_tier mismatch', doctor())
 
-    def test_claude_role_file_without_the_pinned_tier_is_drift_not_failure(self):
+    def test_roles_that_inherit_the_global_fast_tier_are_named(self):
         self.fixture()
-        model = 'anthropic/claude-fable-5-2'
-        self.local('roles.json', {'roles': {'cx-demo': dict(self.role, model=model)}})
-        self.cli('roles', 'sync')
+        roles = {name: dict(self.role, model=model, **extra) for name, model, extra in (
+            ('cx-pinned', 'gpt-astra', {'service_tier': 'default'}), ('cx-claude', 'anthropic/claude-fable', {}),
+            ('cx-plain', 'gpt-terra', {}), ('cx-no-fast', 'anthropic/claude-opus', {'service_tier': 'default'}))}
+        catalog = self.home / '.codex/opencodex-catalog.json'
+        catalog.parent.mkdir(parents=True, exist_ok=True)
+        catalog.write_text(json.dumps({'models': [
+            {'slug': slug, 'service_tiers': [{'id': 'auto'}, {'id': 'priority'}]}
+            for slug in ('gpt-astra', 'anthropic/claude-fable', 'gpt-terra')] + [{'slug': 'anthropic/claude-opus'}]}))
+        proxy = self.home / '.opencodex/config.json'
+        proxy.parent.mkdir()
 
-        def doctor():
-            with patch.object(cx, 'ocx_path', return_value='/bin/sh'), patch.object(cx, 'live_models', return_value=[model]):
-                with contextlib.suppress(SystemExit), contextlib.redirect_stdout(io.StringIO()) as output:
-                    cx.main(['doctor', '--home', str(self.home)])
-            return output.getvalue()
-        synced = doctor()
-        self.assertIn('OK   role declaration cx-demo: matches', synced)
-        self.assertNotIn('roles drift: cx roles sync 재실행 (cx-demo)', synced)
-        self.runtime.write_text(self.runtime.read_text().replace('service_tier = "default"\n', ''))
-        before = doctor()
-        self.assertIn('OK   role declaration cx-demo: matches', before)
-        self.assertIn('WARN roles drift: cx roles sync 재실행 (cx-demo)', before)
+        def named(tier, providers):
+            self.config.write_text('' if tier is None else 'service_tier = "%s"\n' % tier)
+            proxy.write_text(json.dumps({'providers': providers}))
+            return cx.fast_inheriting_roles(self.home, roles)
+        astra_off = {'modelSupportsServiceTier': {'gpt-astra': False}}
+        self.assertEqual(named(None, {}), [])
+        self.assertEqual(named('default', {}), [])
+        self.assertEqual(named('priority', {}), ['cx-pinned', 'cx-claude'])
+        self.assertIn('cx-pinned, cx-claude', cx.role_warnings(self.home, roles, [])[-1])
+        self.assertEqual(named('fast', {'openai': astra_off}), ['cx-claude'])
+        self.assertEqual(named('fast', {'anthropic': {'fastEnabled': False}}), ['cx-pinned'])
+        self.assertEqual(named('fast', {'openai': astra_off,
+                                        'anthropic': {'modelSupportsServiceTier': {'claude-fable': False}}}), [])
+        self.assertEqual(named('fast', {'openai': {'supportsServiceTier': False, 'modelSupportsServiceTier': {'gpt-astra': True}},
+                                        'anthropic': {'fastEnabled': True}}), ['cx-claude'])
+        self.assertEqual(named('fast', {'anthropic': {}}), ['cx-pinned'])
+        self.assertEqual(named('ultrafast', []), ['cx-pinned', 'cx-claude'])
+        roles['cx-claude']['service_tier'] = 'fast'
+        self.assertEqual(named('fast', {}), ['cx-pinned'])
+        catalog.write_text('{"models": [1, {"slug": ["x"]}, {"slug": "gpt-astra", "service_tiers": [1]}]}')
+        self.assertEqual(named('fast', {}), ['cx-no-fast'])
+        for unknown in ('[]', '{"models": 1}', 'broken'):
+            catalog.write_text(unknown)
+            self.assertEqual(named('fast', {}), ['cx-pinned', 'cx-no-fast'])
+
+    def test_config_root_string_reads_only_the_root_table(self):
+        self.fixture()
+        self.config.parent.mkdir(parents=True, exist_ok=True)
+        for text, expected in (("# service_tier = \"fast\"\nservice_tier = 'priority' # note\n", 'priority'),
+                               ('notify = [\n  ["a"],\n]\n"service_tier" = "f\\u0061st"\n', 'fast'),
+                               ('[profiles.x]\nservice_tier = "fast"\n', None), ('service_tier = 1\n', None),
+                               ('note = \'\'\'\nservice_tier = "fast"\n\'\'\'\n', None), ('service_tier = "fast', None), ('', None)):
+            with self.subTest(text=text):
+                self.config.write_text(text)
+                self.assertEqual(cx.config_root_string(self.home, 'service_tier'), expected)
+        self.config.unlink()
+        self.assertIsNone(cx.default_model(self.home))
 
     def test_review_7_verify_rejects_well_formed_broken_tiers_and_runtime_drift(self):
         self.fixture()

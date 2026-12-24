@@ -4,6 +4,7 @@
 
 - [분야별 배정](#분야별-배정)
 - [한도 기준](#한도-기준)
+- [속도 등급](#속도-등급)
 - [advisor 상담](#advisor-상담)
 - [도구 선택](#도구-선택)
 - [기록 값](#기록-값)
@@ -44,6 +45,24 @@
 프로필의 프론티어는 추론한 프론티어와 같은 한도 규칙을 따른다.
 제한 구간에서 R3 검토가 예정돼 있으면 본분석은 대체 역할에 맡긴다.
 한도가 막혀도 검증 하한의 독립 검토는 한도와 참여 모델 규칙을 충족하는 다음 후보에게 맡긴다.
+
+## 속도 등급
+
+Codex 0.169.0과 0.180.0은 띄운 에이전트에 부모 세션의 등급을 물려준다. 역할 파일의 `service_tier`는 쓰지 않는다.
+부모가 고속이면 `default`를 적은 역할도 고속으로 돈다. Claude의 고속 등급은 추가 크레딧이 없으면 429로 실패한다.
+
+`cx doctor`와 `cx roles sync`는 전역 설정이 고속이면 해당 역할을 `WARN fast tier`로 알린다.
+다른 Codex 버전은 다르게 움직일 수 있다. 아래 4번으로 먼저 확인한다.
+
+일부 모델만 고속에서 빼려면 사용자 승인을 받고 OpenCodex에서 끈다. 나머지 모델은 고속을 그대로 쓴다.
+
+1. `~/.opencodex/config.json`을 백업하고 `ocx provider snapshot --json > base.json`을 실행한다.
+2. 사본 `next.json`의 공급사 항목에 `"modelSupportsServiceTier": {"<공급사 접두어를 뺀 모델명>": false}`를 넣는다.
+3. `ocx provider apply --baseline base.json --file next.json`을 실행한다. 재시작은 필요 없다.
+4. 역할을 띄운 뒤 `ocx logs --json`에서 그 요청의 `tierOutcome.wireValue`가 `null`인지 확인한다.
+
+이미 뺀 모델의 새 버전을 배정할 때도 목록에 넣는다.
+승인을 받기 전에는 `codex exec -m <모델> -c service_tier='"default"'`로 실행하면 일반 등급으로 돈다.
 
 ## advisor 상담
 

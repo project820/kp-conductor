@@ -417,6 +417,7 @@ def load_tiers():
 EFFORTS = ('minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')
 SANDBOXES = (None, 'read-only', 'workspace-write', 'danger-full-access')
 SERVICE_TIERS = (None, 'default', 'fast', 'flex')
+FAST_TIERS = ('fast', 'priority', 'ultrafast')
 
 
 def validate_tiers(data):
@@ -2040,13 +2041,6 @@ def register_roles(config, roles):
     return candidate
 
 
-def role_service_tier(role):
-    """A role inherits the global tier. Claude answers 429 to the fast tier on plans without it, so pin those roles."""
-    if role.get('service_tier') is None and str(role.get('model', '')).startswith('anthropic/'):
-        return 'default'
-    return role.get('service_tier')
-
-
 def role_toml(name, role, skills):
     allowed = set(role['skills'])
     hidden = set()
@@ -2066,9 +2060,8 @@ def role_toml(name, role, skills):
               ('model_reasoning_effort', role['effort'])]
     if role.get('sandbox') is not None:
         fields.append(('sandbox_mode', role['sandbox']))
-    tier = role_service_tier(role)
-    if tier is not None:
-        fields.append(('service_tier', tier))
+    if role.get('service_tier') is not None:
+        fields.append(('service_tier', role['service_tier']))
     fields.append(('developer_instructions', instructions))
     lines = [ROLE_HEADER] + [key + ' = ' + json.dumps(value, ensure_ascii=False) for key, value in fields]
     for path in sorted(hidden):
@@ -2088,6 +2081,38 @@ def role_hidden_paths(text):
     return paths
 
 
+def fast_inheriting_roles(home, roles):
+    """Codex gives a spawned agent its parent's tier and ignores service_tier in the role file (seen in 0.169.0 and 0.180.0).
+
+    Name the roles this hurts: those declared slower, and Claude roles, whose fast tier needs extra credits.
+    """
+    if config_root_string(home, 'service_tier') not in FAST_TIERS:
+        return []
+
+    def table(value, key):
+        found = value.get(key) if isinstance(value, dict) else None
+        return found if isinstance(found, dict) else {}
+
+    def items(value):
+        return value if isinstance(value, list) else []
+    catalog = read_json(home / '.codex' / (config_root_string(home, 'model_catalog_json') or 'opencodex-catalog.json'), {})
+    standard_only = [row.get('slug') for row in items(catalog.get('models') if isinstance(catalog, dict) else None)
+                     if isinstance(row, dict) and not any(isinstance(tier, dict) and tier.get('id') in FAST_TIERS
+                                                          for tier in items(row.get('service_tiers')))]
+    providers = table(read_json(home / '.opencodex' / 'config.json', {}), 'providers')
+    names = []
+    for name, role in roles.items():
+        provider, model = role['model'].split('/', 1) if '/' in role['model'] else ('openai', role['model'])
+        settings, tier = table(providers, provider), role.get('service_tier')
+        # OpenCodex keeps the Claude fast lane off until fastEnabled is true.
+        turned_off = (role['model'] in standard_only or provider == 'anthropic' and provider in providers and settings.get('fastEnabled') is not True
+                      or False in (settings.get('fastEnabled'), settings.get('supportsServiceTier'),
+                                   table(settings, 'modelSupportsServiceTier').get(model)))
+        if (tier in ('default', 'flex') or tier is None and provider == 'anthropic') and not turned_off:
+            names.append(name)
+    return names
+
+
 def role_warnings(home, roles, skills):
     names = {name for name, _ in skills}
     disabled_names, disabled_paths = disabled_skills(home)
@@ -2099,11 +2124,11 @@ def role_warnings(home, roles, skills):
             elif skill in disabled_names or any(candidate == skill and str(Path(path).resolve()) in disabled_paths
                                                for candidate, path in skills):
                 warnings.append('WARN role %s: allowed skill is globally disabled: %s' % (name, skill))
+    fast = fast_inheriting_roles(home, roles)
+    if fast:
+        warnings.append('WARN fast tier: 전역 고속 등급을 물려받는 역할: %s. Codex는 역할 파일의 service_tier를 쓰지 않는다(0.169.0, 0.180.0에서 확인). '
+                        'references/resources.md의 "속도 등급" 절을 본다' % ', '.join(fast))
     return warnings
-
-
-def role_file_tier(text):
-    return re.findall(r'^service_tier\s*=\s*(.+?)\s*$', text, re.M)
 
 
 def role_health(home, roles):
@@ -2114,9 +2139,8 @@ def role_health(home, roles):
     for name, role in roles.items():
         target = home / '.codex' / 'agents' / (name + '.toml')
         exists = target.is_file()
-        expected, current = role_toml(name, role, skills)[0], target.read_text() if exists else ''
-        drift = exists and (role_hidden_paths(current) != role_hidden_paths(expected)
-                            or role_file_tier(current) != role_file_tier(expected))
+        expected = role_hidden_paths(role_toml(name, role, skills)[0])
+        drift = exists and role_hidden_paths(target.read_text()) != expected
         health.append((name, exists, name in registered, drift))
     return health
 
@@ -2522,14 +2546,17 @@ def command_settings(args):
     print('settings saved: ' + str(path))
 
 
-def default_model(home):
+def config_root_string(home, key):
     path = home / '.codex' / 'config.toml'
-    text = path.read_text() if path.exists() else ''
-    root = re.split(r'^\s*\[', text, maxsplit=1, flags=re.M)[0]
-    match = re.search(r'''^\s*model\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*')''', root, re.M)
-    if not match:
+    try:
+        found = [tokens for name, tokens in config_declarations(path.read_text()) if name == (key,) and tokens]
+        return toml_string(found[0][0][1]) if found and found[0][0][0] == 'string' else None
+    except (OSError, ValueError, SystemExit):
         return None
-    return json.loads(match.group(1)) if match.group(1).startswith('"') else match.group(1)[1:-1]
+
+
+def default_model(home):
+    return config_root_string(home, 'model')
 
 
 def skill_frontmatter(path):
@@ -3902,7 +3929,7 @@ def command_doctor(args):
         listed = [row.get('slug') for row in visible[:5]]
         print('INFO spawn_agent model list (first five in picker order): ' + ', '.join(listed))
         print('INFO routed models outside that list, still accepted when named: ' + (', '.join(model for model in routed if model not in listed) or 'none'))
-    except (KeyError, TypeError):
+    except (AttributeError, KeyError, TypeError):
         print('INFO spawn_agent model list: catalog unreadable')
     advisor = config.get('advisor') or {}
     print('INFO advisor: %s %s %s' % (advisor.get('model'), advisor.get('effort'), advisor.get('policy')))
@@ -3933,9 +3960,6 @@ def command_doctor(args):
                 expected['sandbox_mode'] = json.dumps(role['sandbox'])
             if role.get('service_tier') is not None:
                 expected['service_tier'] = json.dumps(role['service_tier'])
-            elif values.get('service_tier') == json.dumps(role_service_tier(role)):
-                # The tier roles sync adds by itself. Files from before that are reported as drift below, not as a failure.
-                values.pop('service_tier')
             consistent = values == expected
             check(consistent, 'role declaration ' + name,
                   'matches' if consistent else 'model/effort/sandbox/service_tier mismatch (cx roles sync 재실행)')

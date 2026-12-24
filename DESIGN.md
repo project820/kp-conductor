@@ -152,7 +152,7 @@
 1. 역할마다 `tiers.json`의 `seats` 후보를 순서대로 보고, 살아 있는 모델 가운데 `constraints`를 어기지 않는 첫 후보를 고른다.
 2. 후보가 없으면 같은 등급 이상의 살아 있는 모델 가운데 제약을 어기지 않는 모델을 고르고 `warnings`에 "임시"로 적는다. 강도는 `seat_kind`와 `default_effort`로 정한다(탐색 low, 구현 high, 검토·판단 xhigh).
 3. 등급표 밖 모델은 자동 배정하지 않는다. `warnings`와 `notes`에 적는다.
-4. 역할의 sandbox와 job은 기본 예시 roles.json의 값을 쓴다. 현재 local roles.json에 선언된 service_tier는 그대로 이어받는다. 선언이 없는 `anthropic/*` 역할에는 `cx roles sync`가 `default`를 쓴다. 허용 스킬은 그 역할이 맡은 경로들의 스킬 합집합에, 기본 예시 역할의 허용 스킬 가운데 설치된 것을 더한다. `korean-protocol`이 설치돼 있으면 모든 역할에 넣는다.
+4. 역할의 sandbox와 job은 기본 예시 roles.json의 값을 쓴다. 현재 local roles.json에 선언된 service_tier는 그대로 이어받는다. 허용 스킬은 그 역할이 맡은 경로들의 스킬 합집합에, 기본 예시 역할의 허용 스킬 가운데 설치된 것을 더한다. `korean-protocol`이 설치돼 있으면 모든 역할에 넣는다.
 5. `settings.orchestrator`는 `seats.orchestrator`의 첫 살아 있는 후보다.
 
 작성자 모델 구성(Terra, Sol, Astra, Fable, Opus가 모두 살아 있음)을 넣으면 작성자의 현행 배정과 같은 모델·강도가 나와야 한다. 이것을 테스트로 고정한다. 기대값은 `tests/` 안의 고정 자료로 둔다.

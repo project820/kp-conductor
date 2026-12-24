@@ -3,6 +3,23 @@
 KP Conductor의 버전별 릴리스 노트다.
 규칙은 [RELEASING.md](RELEASING.md)를 따른다.
 
+## [0.6.1] - 2026-12-24
+
+### 수정
+
+- 0.6.0에서 `anthropic/*` 역할 파일에 자동으로 쓰던 `service_tier = "default"`를 뺐다. Codex 0.169.0과 0.180.0은 띄운 에이전트에 부모 세션의 등급을 물려주고 역할 파일의 값을 쓰지 않는다. `none`, `default`, `auto`, `standard`를 각각 적은 Fable 역할이 모두 429로 실패했다.
+- `cx doctor`와 `cx roles sync`가 전역 고속 등급을 물려받는 역할을 `WARN fast tier`로 알린다. 느린 등급을 선언한 역할과 등급을 적지 않은 Claude 역할이 대상이다. OpenCodex에서 고속을 끈 모델은 뺀다.
+- `resources.md`에 "속도 등급" 절을 넣었다. OpenCodex의 `modelSupportsServiceTier`로 일부 모델만 고속에서 빼는 방법을 적었다.
+- 프로필이 정한 속도·절약 모드와 "사용자가 말했을 때만 쓴다"는 문장이 어긋나던 것을 고쳤다. 탐색을 언제나 병렬로 띄울 수 있다는 문장도 한도 안내에 맞췄다.
+
+### 알려진 한계
+
+- `roles.json`의 `service_tier`는 역할 파일에 계속 쓰지만, Codex 0.169.0과 0.180.0에서는 띄운 에이전트에 적용되지 않는다. 0.4.0 릴리스 노트의 설명은 두 버전에서 맞지 않는다.
+
+### 호환성 변경
+
+- 0.6.0에서 `cx roles sync`를 실행했다면 0.6.1을 설치하기 전에 새 판의 `cx roles sync`를 먼저 실행한다. 역할 파일에 남은 등급 때문에 `cx doctor`가 실패하고 설치가 되돌아간다.
+
 ## [0.6.0] - 2026-12-24
 
 Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.3 Astra의 공식 프롬프팅 안내에 맞춰 지시문을 줄였다.
@@ -23,7 +40,7 @@ Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.3 Astra의 공식 프롬프팅 안내�
 
 ### 수정
 
-- Claude 역할이 전역 `service_tier`의 고속 등급을 물려받아 `429 Too Many Requests`로 실패하던 문제를 고쳤다. 고속 등급을 쓸 수 없는 계정에서는 매번 실패했다. 이제 `cx roles sync`가 `anthropic/*` 역할에 `service_tier = "default"`를 쓴다. 역할에 등급을 적으면 그 값을 쓴다.
+- Claude 역할이 전역 `service_tier`의 고속 등급을 물려받아 `429 Too Many Requests`로 실패하는 문제를 고치려 했다. 역할 파일에 일반 등급을 쓰는 방법이었고, 실제로는 듣지 않아 0.6.1에서 되돌렸다.
 - 429를 받으면 같은 공급사의 다음 모델로 바로 넘기지 않는다. 1분 뒤 한 번만 다시 맡기고, 또 막히면 다른 공급사로 넘긴다.
 - `ocx`가 사용률과 초기화 시각 사이에 설명을 붙이면 Fable 한도를 "미확인"으로 읽던 문제를 고쳤다. 이 때문에 확대 자리가 꺼져 있었다.
 - 구현 모델의 한도가 찼을 때 나오는 안내가 필수 독립 검토까지 막는 것처럼 읽히던 문구를 고쳤다. 구현과 탐색만 직접 처리하고, 검토는 한도와 참여 모델 규칙을 충족하는 다음 후보에게 맡긴다.
@@ -31,7 +48,6 @@ Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.3 Astra의 공식 프롬프팅 안내�
 ### 호환성 변경
 
 - 진입 블록이 바뀌었다. `cx status`에 `entry: outdated`가 나오면 `cx entry install`을 실행한다.
-- Claude 역할의 등급을 바꾸려면 `cx roles sync`를 한 번 실행한다.
 
 ## [0.5.2] - 2026-12-14
 
