@@ -122,11 +122,19 @@
     "medium"
    ],
    [
+    "gpt-6.2-sol",
+    "medium"
+   ],
+   [
     "gpt-6.1-sol",
     "low"
    ]
   ],
   "cx-build": [
+   [
+    "gpt-6.2-sol",
+    "high"
+   ],
    [
     "gpt-6.1-sol",
     "high"
@@ -149,6 +157,10 @@
    ]
   ],
   "cx-build-lite": [
+   [
+    "gpt-6.2-sol",
+    "medium"
+   ],
    [
     "gpt-6.1-sol",
     "medium"
@@ -199,6 +211,10 @@
    ],
    [
     "anthropic/claude-opus-5-5",
+    "xhigh"
+   ],
+   [
+    "gpt-6.2-sol",
     "xhigh"
    ],
    [
@@ -268,6 +284,10 @@
     "xhigh"
    ],
    [
+    "gpt-6.2-sol",
+    "xhigh"
+   ],
+   [
     "gpt-6.1-sol",
     "xhigh"
    ]
@@ -279,6 +299,10 @@
    ],
    [
     "gpt-6-astra",
+    "xhigh"
+   ],
+   [
+    "gpt-6.2-sol",
     "xhigh"
    ],
    [

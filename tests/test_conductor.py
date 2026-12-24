@@ -1688,6 +1688,13 @@ class PublicContractTests(unittest.TestCase):
         self.assertEqual(actual, expected)
         self.assertTrue(all('korean-protocol' in role['skills'] for role in plan['roles']['roles'].values()))
 
+    def test_shipped_roles_use_the_first_seat_candidate(self):
+        shipped = json.loads((SCRIPT.parents[1] / 'references/roles.json').read_text())['roles']
+        tiers = cx.load_tiers()
+        for name, role in shipped.items():
+            self.assertEqual([role['model'], role['effort']], tiers['seats'][name][0], name)
+            self.assertIn(role['model'], tiers['models'], name)
+
     def test_propose_keeps_declared_service_tier(self):
         expected = json.loads((SCRIPT.parents[3] / 'tests/fixtures/author_assignment.json').read_text())
         models = sorted({value[0] for key, value in expected.items() if key != 'orchestrator'})

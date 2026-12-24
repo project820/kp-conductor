@@ -24,6 +24,7 @@ KP Conductor의 버전별 릴리스 노트다.
 - 구현 전과 완료 전에 붙이던 advisor 상담을 모드 표에서 뺐다. 상담 기준은 그대로다.
 - 등급표에 `claude-opus-5-6`과 `claude-sonnet-5-6`을 넣었다. `cx lineup`과 `cx aa-refresh`는 두 모델과 `gpt-6.3-astra`를 인식한다.
 - 세 모델을 기본 후보의 앞순위에 두었다. Opus 5.5 `xhigh` 자리는 5.6 `high`로 시작한다.
+- 구현 역할(`cx-build`, `cx-build-lite`)의 기본 모델을 `gpt-6.1-sol`에서 `gpt-6.2-sol`로 바꿨다. `gpt-6.1-sol`은 다음 후보로 남겼다. `gpt-6.1-sol`이 없는 계정에서는 이전 기본값 때문에 `cx doctor`가 실패했다.
 
 ### 추가
 

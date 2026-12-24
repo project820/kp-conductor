@@ -18,7 +18,7 @@
    ]
   },
   "cx-build": {
-   "model": "gpt-6.1-sol",
+   "model": "gpt-6.2-sol",
    "effort": "high",
    "sandbox": null,
    "job": "구현, 수정 (유형 C)",
@@ -58,7 +58,7 @@
    ]
   },
   "cx-build-lite": {
-   "model": "gpt-6.1-sol",
+   "model": "gpt-6.2-sol",
    "effort": "medium",
    "sandbox": null,
    "job": "패턴을 따라 하는 기계적 수정",
