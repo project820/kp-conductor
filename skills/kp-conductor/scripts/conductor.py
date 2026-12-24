@@ -37,7 +37,6 @@ MCP_CALL = re.compile(r'^mcp__(.+?)__')
 MCP_EXEC = re.compile(r'tools\.mcp__(.+?)__')
 EXPLICIT = re.compile(r'\[\$([A-Za-z0-9_.:-]+)\]\(')
 AUDIT_MARKER = '[conductor-audit]'
-ROUTE_REMINDER = 'reminder: 이 세션에서 ~/.codex/skills/kp-conductor/SKILL.md를 아직 읽지 않았으면 분류하기 전에 처음부터 끝까지 읽는다'
 FENCE = chr(96) * 3
 AA_FIELDS = ('model', 'effort', 'intelligence_index', 'cost_per_task_usd', 'time_per_task_min',
              'output_tokens_per_task', 'finance_accounting', 'strategy_ops', 'legal', 'healthcare',
@@ -497,10 +496,14 @@ def with_parents(keys, quota):
     return found
 
 
+# ocx may put a note between the usage and the reset time: 'Fable 13% (up to 50% of weekly; not in effect) resets ...'
+QUOTA_USAGE = r'(\S+) (\d+(?:\.\d+)?)%(?: \([^)]*\))? resets'
+
+
 def parse_quota(text):
     quota = {}
     for line in (text or '').splitlines():
-        windows = {label: float(percent) for label, percent in re.findall(r'(\S+) (\d+(?:\.\d+)?)% resets', line)}
+        windows = {label: float(percent) for label, percent in re.findall(QUOTA_USAGE, line)}
         if windows:
             quota[line.split()[0]] = windows
     return quota
@@ -513,7 +516,7 @@ def quota_burn(text, at=None):
     burn = {}
     week = 7 * 86400
     for line in (text or '').splitlines():
-        for label, percent, reset in re.findall(r'(\S+) (\d+(?:\.\d+)?)% resets (\S+)', line):
+        for label, percent, reset in re.findall(QUOTA_USAGE + r' (\S+)', line):
             reset_stamp = timestamp_seconds(reset)
             if reset_stamp is None:
                 continue
@@ -542,7 +545,7 @@ def quota_advice(quota, burn=None):
         b = (burn or {}).get(provider, {}).get(window)
         if key in builder_keys and p is not None:
             if reached(p, limits['builder_stop']):
-                advice.append('%s 한도 %g%%: 서브에이전트를 띄우지 않고 오케스트레이터가 직접 처리한다' % (label, p))
+                advice.append('%s 한도 %g%%: 구현과 탐색은 맡기지 않고 오케스트레이터가 직접 처리한다. 검증 하한의 독립 검토는 한도와 참여 모델 규칙을 충족하는 다음 후보에게 맡긴다' % (label, p))
             elif reached(p, limits['builder_one']):
                 advice.append('%s 한도 %g%%: 구현 작업자는 1개, 경쟁 실행은 하지 않는다' % (label, p))
         if p is not None:
@@ -1347,8 +1350,6 @@ def command_route(args):
                 install = pack.get('install') or {}
                 print('  recommended (미설치): %s — 설치: `%s`. 설치 전에는 다른 도구로 진행하고, 최종 보고에 미설치를 한 줄로 적는다.'
                       % (pack.get('name'), install.get('command') or install.get('how') or pack.get('source')))
-    if not args.json:
-        print(ROUTE_REMINDER)
 
 
 def missing_recommended(route_id, installed_names):
@@ -2039,6 +2040,13 @@ def register_roles(config, roles):
     return candidate
 
 
+def role_service_tier(role):
+    """A role inherits the global tier. Claude answers 429 to the fast tier on plans without it, so pin those roles."""
+    if role.get('service_tier') is None and str(role.get('model', '')).startswith('anthropic/'):
+        return 'default'
+    return role.get('service_tier')
+
+
 def role_toml(name, role, skills):
     allowed = set(role['skills'])
     hidden = set()
@@ -2058,8 +2066,9 @@ def role_toml(name, role, skills):
               ('model_reasoning_effort', role['effort'])]
     if role.get('sandbox') is not None:
         fields.append(('sandbox_mode', role['sandbox']))
-    if role.get('service_tier') is not None:
-        fields.append(('service_tier', role['service_tier']))
+    tier = role_service_tier(role)
+    if tier is not None:
+        fields.append(('service_tier', tier))
     fields.append(('developer_instructions', instructions))
     lines = [ROLE_HEADER] + [key + ' = ' + json.dumps(value, ensure_ascii=False) for key, value in fields]
     for path in sorted(hidden):
@@ -2093,6 +2102,10 @@ def role_warnings(home, roles, skills):
     return warnings
 
 
+def role_file_tier(text):
+    return re.findall(r'^service_tier\s*=\s*(.+?)\s*$', text, re.M)
+
+
 def role_health(home, roles):
     config = home / '.codex' / 'config.toml'
     registered = registered_roles(config.read_text() if config.exists() else '')
@@ -2101,8 +2114,9 @@ def role_health(home, roles):
     for name, role in roles.items():
         target = home / '.codex' / 'agents' / (name + '.toml')
         exists = target.is_file()
-        expected = role_hidden_paths(role_toml(name, role, skills)[0])
-        drift = exists and role_hidden_paths(target.read_text()) != expected
+        expected, current = role_toml(name, role, skills)[0], target.read_text() if exists else ''
+        drift = exists and (role_hidden_paths(current) != role_hidden_paths(expected)
+                            or role_file_tier(current) != role_file_tier(expected))
         health.append((name, exists, name in registered, drift))
     return health
 
@@ -3919,6 +3933,9 @@ def command_doctor(args):
                 expected['sandbox_mode'] = json.dumps(role['sandbox'])
             if role.get('service_tier') is not None:
                 expected['service_tier'] = json.dumps(role['service_tier'])
+            elif values.get('service_tier') == json.dumps(role_service_tier(role)):
+                # The tier roles sync adds by itself. Files from before that are reported as drift below, not as a failure.
+                values.pop('service_tier')
             consistent = values == expected
             check(consistent, 'role declaration ' + name,
                   'matches' if consistent else 'model/effort/sandbox/service_tier mismatch (cx roles sync 재실행)')

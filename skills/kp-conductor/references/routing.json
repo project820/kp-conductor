@@ -527,7 +527,7 @@
    ],
    "role": "cx-hard",
    "risk": "R2",
-   "note": "cx-hard가 본분석을 맡고 판단 지시문을 따른다. 수치 문서는 cx-review가 교차 검토한다"
+   "note": "cx-hard가 본분석을 맡고 SKILL.md의 판단 역할 운용 절을 따른다. 수치 문서는 cx-review가 교차 검토한다"
   },
   {
    "id": "review",

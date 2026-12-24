@@ -1,5 +1,6 @@
 import importlib.util
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -50,6 +51,24 @@ class ConductorTests(unittest.TestCase):
                 'xai weekly 3% resets 2026-11-18T02:37:08.539Z\n')
         self.assertEqual(cx.parse_quota(text), {'openai': {'weekly': 1}, 'anthropic': {'weekly': 10, 'Fable': 18}, 'xai': {'weekly': 3}})
         self.assertEqual(cx.parse_quota(None), {})
+
+    def test_quota_note_before_the_reset_time_does_not_hide_the_model_window(self):
+        text = ('anthropic weekly 21% resets 2026-12-27T17:00:00.000Z '
+                'Fable 13% (up to 50% of weekly; not in effect) resets 2026-12-27T17:00:00.000Z\n')
+        self.assertEqual(cx.parse_quota('openai weekly 96% resets'), {'openai': {'weekly': 96}})
+        self.assertEqual(cx.quota_burn('openai weekly 96% resets'), {})
+        at = datetime.datetime(2026, 12, 24, 5, 0, tzinfo=datetime.timezone.utc)
+        self.assertEqual(cx.parse_quota(text), {'anthropic': {'weekly': 21, 'Fable': 13}})
+        burn = cx.quota_burn(text, at)['anthropic']
+        self.assertAlmostEqual(burn['weekly'], 0.42, places=2)
+        self.assertAlmostEqual(burn['Fable'], 0.26, places=2)
+
+    def test_stopped_builder_limit_still_leaves_the_required_review(self):
+        with patch.object(cx, 'load_roles', return_value={'cx-build': {'model': 'gpt-6.2-sol'}}):
+            advice = cx.quota_advice({'openai': {'weekly': 100}, 'anthropic': {'weekly': 10, 'Fable': 10}}, self.burn)
+        line = next(item for item in advice if item.startswith('openai 한도 100%: 구현'))
+        self.assertIn('직접 처리한다', line)
+        self.assertIn('독립 검토는 한도와 참여 모델 규칙을 충족하는 다음 후보에게 맡긴다', line)
 
     def test_checkpoint_reports_percent_and_survives_as_open_until_finished(self):
         project = self.home.name
@@ -929,7 +948,7 @@ class ConductorTests(unittest.TestCase):
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 cx.main(['route', 'build'])
-            self.assertEqual(output.getvalue(), 'route: none\n' + cx.ROUTE_REMINDER + '\n')
+            self.assertEqual(output.getvalue(), 'route: none\n')
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 cx.main(['route', 'UI 화면설계를 UX로 build', '--json'])
@@ -1689,8 +1708,17 @@ class PublicContractTests(unittest.TestCase):
                     for other in rule['differs_from']:
                         if other in roles:
                             self.assertNotEqual(roles[rule['role']]['model'], roles[other]['model'])
-            self.assertIn('임시', ' '.join(plan['warnings']))
+            # A seat filled from outside its candidate list must be reported as provisional.
+            for name, role in roles.items():
+                if [role['model'], role['effort']] not in tiers['seats'][name]:
+                    self.assertTrue(any(row.startswith('임시 배정 %s:' % name) for row in plan['warnings']), name)
             self.assertTrue(all(role['model'] in models for role in roles.values()))
+
+    def test_seat_without_a_live_candidate_is_reported_as_provisional(self):
+        plan = self.plan(['anthropic/claude-fable-5-2'])
+        role = plan['roles']['roles']['cx-build']
+        self.assertEqual(role['model'], 'anthropic/claude-fable-5-2')
+        self.assertTrue(any(row.startswith('임시 배정 cx-build:') for row in plan['warnings']))
 
     def test_unknown_models_are_never_assigned(self):
         plan = self.plan(['unranked/model'])
@@ -2346,6 +2374,12 @@ class ReviewRegressionTests(unittest.TestCase):
         self.assertIn('service_tier = "default"', text)
         self.assertEqual(cx.load_roles(data={'roles': {'cx-demo': dict(role, service_tier='default')}})['cx-demo']['service_tier'], 'default')
 
+    def test_claude_roles_do_not_inherit_the_global_fast_tier(self):
+        role = {'model': 'anthropic/claude-fable-5-2', 'effort': 'high', 'sandbox': None, 'job': 'demo', 'skills': []}
+        self.assertIn('service_tier = "default"', cx.role_toml('cx-demo', role, [])[0])
+        self.assertIn('service_tier = "fast"', cx.role_toml('cx-demo', dict(role, service_tier='fast'), [])[0])
+        self.assertNotIn('service_tier', cx.role_toml('cx-demo', dict(role, model='gpt-6.2-sol'), [])[0])
+
     def test_role_service_tier_reaches_role_file_and_doctor_detects_drift(self):
         self.fixture()
         self.local('roles.json', {'roles': {'cx-demo': dict(self.role, service_tier='default')}})
@@ -2360,6 +2394,25 @@ class ReviewRegressionTests(unittest.TestCase):
         self.assertIn('OK   role declaration cx-demo: matches', doctor())
         self.local('roles.json', {'roles': {'cx-demo': self.role}})
         self.assertIn('FAIL role declaration cx-demo: model/effort/sandbox/service_tier mismatch', doctor())
+
+    def test_claude_role_file_without_the_pinned_tier_is_drift_not_failure(self):
+        self.fixture()
+        model = 'anthropic/claude-fable-5-2'
+        self.local('roles.json', {'roles': {'cx-demo': dict(self.role, model=model)}})
+        self.cli('roles', 'sync')
+
+        def doctor():
+            with patch.object(cx, 'ocx_path', return_value='/bin/sh'), patch.object(cx, 'live_models', return_value=[model]):
+                with contextlib.suppress(SystemExit), contextlib.redirect_stdout(io.StringIO()) as output:
+                    cx.main(['doctor', '--home', str(self.home)])
+            return output.getvalue()
+        synced = doctor()
+        self.assertIn('OK   role declaration cx-demo: matches', synced)
+        self.assertNotIn('roles drift: cx roles sync 재실행 (cx-demo)', synced)
+        self.runtime.write_text(self.runtime.read_text().replace('service_tier = "default"\n', ''))
+        before = doctor()
+        self.assertIn('OK   role declaration cx-demo: matches', before)
+        self.assertIn('WARN roles drift: cx roles sync 재실행 (cx-demo)', before)
 
     def test_review_7_verify_rejects_well_formed_broken_tiers_and_runtime_drift(self):
         self.fixture()

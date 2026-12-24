@@ -1,5 +1,5 @@
 {
- "version": "2026-12-14",
+ "version": "2026-12-24",
  "basis": "Artificial Analysis Intelligence Index v5.0.1(2026-11-12 조회)의 최고 강도 지수와 작성자 환경의 시범 관찰로 정했다. 다른 환경에서는 측정하지 않았다. 수치 원자료는 넣지 않았고 cx aa-refresh로 각자 받는다.",
  "models": {
   "anthropic/claude-fable-5-2": {
@@ -7,6 +7,12 @@
    "tier": "frontier",
    "aa_slug": "claude-fable-5-2",
    "note": "메인 세션에서 직접 지시를 받으면 거절하거나 모델이 바뀐 관찰이 있다. 서브에이전트로 쓴다"
+  },
+  "anthropic/claude-opus-5-6": {
+   "vendor": "anthropic",
+   "tier": "frontier",
+   "aa_slug": "claude-opus-5-6",
+   "note": "2026-12-24에 Artificial Analysis 지수를 확인했다. 공식 기본 강도는 medium이다. 5.5보다 낮은 강도부터 비교한다"
   },
   "anthropic/claude-opus-5-5": {
    "vendor": "anthropic",
@@ -43,6 +49,12 @@
    "tier": "high",
    "aa_slug": "gpt-6-2-sol",
    "note": "요청하지 않은 강화와 계약 변경 관찰이 있다. low 강도는 사전 점검을 틀렸다"
+  },
+  "anthropic/claude-sonnet-5-6": {
+   "vendor": "anthropic",
+   "tier": "high",
+   "aa_slug": "claude-sonnet-5-6",
+   "note": "2026-12-24에 Artificial Analysis 지수를 확인했다. 공식 기본 강도는 medium이다. 요청하지 않은 변경을 할 수 있어 지시문에 범위를 적는다"
   },
   "anthropic/claude-sonnet-5-5": {
    "vendor": "anthropic",
@@ -84,7 +96,15 @@
  "seats": {
   "orchestrator": [
    [
+    "anthropic/claude-opus-5-6",
+    "high"
+   ],
+   [
     "anthropic/claude-opus-5-5",
+    "high"
+   ],
+   [
+    "gpt-6.3-astra",
     "high"
    ],
    [
@@ -112,8 +132,16 @@
     "high"
    ],
    [
+    "anthropic/claude-sonnet-5-6",
+    "high"
+   ],
+   [
     "anthropic/claude-sonnet-5-5",
     "high"
+   ],
+   [
+    "gpt-6.3-astra",
+    "medium"
    ],
    [
     "gpt-6-astra",
@@ -123,6 +151,10 @@
   "cx-build-lite": [
    [
     "gpt-6.1-sol",
+    "medium"
+   ],
+   [
+    "anthropic/claude-sonnet-5-6",
     "medium"
    ],
    [
@@ -136,7 +168,15 @@
   ],
   "cx-build-pro": [
    [
+    "gpt-6.3-astra",
+    "high"
+   ],
+   [
     "gpt-6-astra",
+    "high"
+   ],
+   [
+    "anthropic/claude-opus-5-6",
     "high"
    ],
    [
@@ -146,7 +186,15 @@
   ],
   "cx-review": [
    [
+    "gpt-6.3-astra",
+    "high"
+   ],
+   [
     "gpt-6-astra",
+    "high"
+   ],
+   [
+    "anthropic/claude-opus-5-6",
     "high"
    ],
    [
@@ -164,7 +212,15 @@
     "high"
    ],
    [
+    "anthropic/claude-opus-5-6",
+    "high"
+   ],
+   [
     "anthropic/claude-opus-5-5",
+    "xhigh"
+   ],
+   [
+    "gpt-6.3-astra",
     "xhigh"
    ],
    [
@@ -178,7 +234,15 @@
     "medium"
    ],
    [
+    "anthropic/claude-opus-5-6",
+    "high"
+   ],
+   [
     "anthropic/claude-opus-5-5",
+    "high"
+   ],
+   [
+    "gpt-6.3-astra",
     "high"
    ],
    [
@@ -188,7 +252,15 @@
   ],
   "cx-hard-alt1": [
    [
+    "anthropic/claude-opus-5-6",
+    "high"
+   ],
+   [
     "anthropic/claude-opus-5-5",
+    "xhigh"
+   ],
+   [
+    "gpt-6.3-astra",
     "xhigh"
    ],
    [
@@ -202,12 +274,20 @@
   ],
   "cx-hard-alt2": [
    [
+    "gpt-6.3-astra",
+    "xhigh"
+   ],
+   [
     "gpt-6-astra",
     "xhigh"
    ],
    [
     "gpt-6.1-sol",
     "xhigh"
+   ],
+   [
+    "anthropic/claude-opus-5-6",
+    "high"
    ],
    [
     "anthropic/claude-opus-5-5",
@@ -220,7 +300,15 @@
     "high"
    ],
    [
+    "anthropic/claude-opus-5-6",
+    "high"
+   ],
+   [
     "anthropic/claude-opus-5-5",
+    "xhigh"
+   ],
+   [
+    "gpt-6.3-astra",
     "xhigh"
    ],
    [

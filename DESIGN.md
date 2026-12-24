@@ -86,7 +86,7 @@
 - `b > burn_down`: 확대 자리를 끄고, 사용자가 말한 프론티어도 이 키 모델의 자리를 균형 배정으로 낮춘다. 추론 프론티어에 들어가지 않는다.
 - `b ≥ burn_off`: 확대 자리를 끄고 추론 프론티어에 들어가지 않는다.
 - 오케스트레이터 모델이 걸린 키의 `p ≥ orchestrator_notice`: 메인 세션도 이 한도를 쓰므로 사용자에게 알린다.
-- `cx-build` 모델이 걸린 키의 `p ≥ builder_stop`: 서브에이전트를 띄우지 않고 직접 처리한다. `p ≥ builder_one`: 구현 작업자는 1개, 경쟁 실행은 하지 않는다.
+- `cx-build` 모델이 걸린 키의 `p ≥ builder_stop`: 구현과 탐색은 맡기지 않고 직접 처리한다. 검증 하한의 독립 검토는 한도와 참여 모델 규칙을 충족하는 다음 후보에게 맡긴다. `p ≥ builder_one`: 구현 작업자는 1개, 경쟁 실행은 하지 않는다.
 - `expansion`: 키마다 `p < no_expand`이고 `b < burn_off`이면 `on`이다. `parent`가 있으면 부모 키도 `on`이어야 한다. 형식은 현행과 같다: `expansion: openai on; anthropic off; fable off`.
 
 ## 6. 명령 (`cx` = `python3 ~/.codex/skills/kp-conductor/scripts/conductor.py`)
@@ -152,7 +152,7 @@
 1. 역할마다 `tiers.json`의 `seats` 후보를 순서대로 보고, 살아 있는 모델 가운데 `constraints`를 어기지 않는 첫 후보를 고른다.
 2. 후보가 없으면 같은 등급 이상의 살아 있는 모델 가운데 제약을 어기지 않는 모델을 고르고 `warnings`에 "임시"로 적는다. 강도는 `seat_kind`와 `default_effort`로 정한다(탐색 low, 구현 high, 검토·판단 xhigh).
 3. 등급표 밖 모델은 자동 배정하지 않는다. `warnings`와 `notes`에 적는다.
-4. 역할의 sandbox와 job은 기본 예시 roles.json의 값을 쓴다. 현재 local roles.json에 선언된 service_tier는 그대로 이어받는다. 허용 스킬은 그 역할이 맡은 경로들의 스킬 합집합에, 기본 예시 역할의 허용 스킬 가운데 설치된 것을 더한다. `korean-protocol`이 설치돼 있으면 모든 역할에 넣는다.
+4. 역할의 sandbox와 job은 기본 예시 roles.json의 값을 쓴다. 현재 local roles.json에 선언된 service_tier는 그대로 이어받는다. 선언이 없는 `anthropic/*` 역할에는 `cx roles sync`가 `default`를 쓴다. 허용 스킬은 그 역할이 맡은 경로들의 스킬 합집합에, 기본 예시 역할의 허용 스킬 가운데 설치된 것을 더한다. `korean-protocol`이 설치돼 있으면 모든 역할에 넣는다.
 5. `settings.orchestrator`는 `seats.orchestrator`의 첫 살아 있는 후보다.
 
 작성자 모델 구성(Terra, Sol, Astra, Fable, Opus가 모두 살아 있음)을 넣으면 작성자의 현행 배정과 같은 모델·강도가 나와야 한다. 이것을 테스트로 고정한다. 기대값은 `tests/` 안의 고정 자료로 둔다.
@@ -177,6 +177,8 @@
 ## 10. 진입 블록
 
 `skills/kp-conductor/references/entry-block.md` 파일 전체를 `<!-- conductor:begin v1 -->`와 `<!-- conductor:end -->` 사이에 넣는다. `status`의 `outdated`는 블록 내용과 파일 내용의 sha256 비교로 정한다. 블록 밖의 내용은 바꾸지 않는다.
+
+진입 블록은 모든 세션이 읽으므로 매 요청에 필요한 규칙만 둔다. 위험도 표와 한국어 출력 규칙의 원본은 진입 블록이고, SKILL.md는 다시 적지 않는다. 질문과 한두 곳 수정은 SKILL.md를 읽지 않고 끝낸다.
 
 진입 블록에는 KP 버전을 적지 않는다. KP 사본을 바꿔도 진입 블록은 `outdated`가 되지 않는다.
 
